@@ -1,0 +1,42 @@
+services:
+  socket-server:
+    # Dùng image Node chung đã có trên cluster, không build image ứng dụng.
+    image: ${NODE_IMAGE:-node:20-alpine}
+    pull_policy: ${PULL_POLICY:-if_not_present}
+    working_dir: /app
+    command: ["node", "--enable-source-maps", "dist/server.js"]
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${SOCKET_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      APP_ENV: "${APP_ENV:-dev}"
+      HOST: 0.0.0.0
+      PORT: 3000
+      EVENTS_FILE: /app/data/events.json
+      AUTH_KEY_PAIRS: "${AUTH_KEY_PAIRS:?AUTH_KEY_PAIRS must be configured in the environment file}"
+      AUTH_MAX_CLOCK_SKEW_MS: "${AUTH_MAX_CLOCK_SKEW_MS:-300000}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:4200}"
+      JSON_BODY_LIMIT: "${JSON_BODY_LIMIT:-1mb}"
+    volumes:
+      # Artifact đã build trên host/CI. Container không cần npm install.
+      - ${DIST_DIR:-./dist}:/app/dist:ro
+      # Mỗi DEV/SIT/PROD phải cấu hình DATA_DIR riêng.
+      - ${DATA_DIR:-./runtime/dev/data}:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

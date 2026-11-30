@@ -4,11 +4,20 @@
   "description": "Socket.IO server cho phép đăng ký event động và khôi phục danh sách event từ file JSON khi restart.",
   "private": true,
   "type": "commonjs",
-  "main": "src/index.js",
+  "main": "dist/server.js",
   "scripts": {
-    "start": "node src/index.js"
+    "build": "node build.mjs",
+    "package:offline": "npm run build && node package-release.mjs",
+    "dev": "node --watch src/index.js",
+    "start": "node src/index.js",
+    "start:prod": "node dist/server.js",
+    "test": "node --test"
   },
   "dependencies": {
+    "express": "^4.22.3",
     "socket.io": "^4.7.5"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

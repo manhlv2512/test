@@ -46,6 +46,13 @@ async function main() {
     output: process.stdout,
     prompt: '> ',
   });
+
+  // Message do HTTP API gửi vào room user_<clientId>.
+  client.on('message', (data) => {
+    console.log(`\n[message] ${JSON.stringify(data)}`);
+    rl.prompt();
+  });
+
   rl.prompt();
 
   rl.on('line', async (line) => {

@@ -1,6 +1,7 @@
 'use strict';
 
 const { io } = require('socket.io-client');
+const { createSocketAuth } = require('./hmacAuth');
 
 /**
  * Bọc socket.io-client với các helper tiện dụng để làm việc với
@@ -10,10 +11,33 @@ class EventsClient {
   /**
    * @param {string} [url] - URL của server (mặc định http://localhost:3000).
    * @param {import('socket.io-client').ManagerOptions & import('socket.io-client').SocketOptions} [opts]
+   * @param {{keyId?:string, secret?:string, clientId?:string|number}} [credentials]
    */
-  constructor(url = process.env.URL || 'http://localhost:3000', opts = {}) {
+  constructor(
+    url = process.env.URL || 'http://localhost:3000',
+    opts = {},
+    credentials = {},
+  ) {
     this.url = url;
-    this.socket = io(url, opts);
+
+    const socketOptions = { ...opts };
+    if (!socketOptions.auth) {
+      const authCredentials = {
+        keyId: credentials.keyId ?? process.env.SOCKET_KEY_ID,
+        secret: credentials.secret ?? process.env.SOCKET_SECRET,
+        clientId: credentials.clientId ?? process.env.CLIENT_ID,
+      };
+      // Validate ngay khi tạo client. Socket.IO gọi callback lại khi reconnect,
+      // nên các lần kết nối sau luôn có timestamp/nonce mới.
+      let initialAuth = createSocketAuth(authCredentials);
+      socketOptions.auth = (callback) => {
+        const auth = initialAuth || createSocketAuth(authCredentials);
+        initialAuth = null;
+        callback(auth);
+      };
+    }
+
+    this.socket = io(url, socketOptions);
   }
 
   /** Chờ tới khi kết nối thành công. */
