@@ -191,7 +191,7 @@
       "name": "keyword",
       "label": "Từ khoá tra cứu",
       "type": "text",
-      "placeholder": "Mã GNTD/PDTD hoặc mã/tên KH hoặc User claimed",
+      "placeholder": "GNTD, PDTD, mã/tên KH, User xử lý",
       "width": 400
     },
     {

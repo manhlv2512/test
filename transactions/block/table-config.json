@@ -131,8 +131,8 @@
       "name": "keyword",
       "label": "Từ khoá tra cứu",
       "type": "text",
-      "placeholder": "Mã GNTD hoặc Mã PDTD hoặc Mã KH hoặc Tên KH hoặc Mã BT phong tỏa",
-      "width": 500
+      "placeholder": "GNTD, PDTD, mã/tên KH, Mã BT phong tỏa",
+      "width": 400
     },
     {
       "name": "branchs",

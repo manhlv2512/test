@@ -80,14 +80,14 @@
     "key": "processingUser",
     "value": "User xử lý",
     "align": "center",
-    "width": 14,
+    "width": 15,
     "fillColor": null
   },
   {
     "key": "lockUser",
-    "value": "User Claimed",
+    "value": "User locked",
     "align": "center",
-    "width": 14,
+    "width": 15,
     "fillColor": null
   },
   {
