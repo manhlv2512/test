@@ -133,13 +133,9 @@ function loadKeyPairs(rawValue) {
     }
 
     const allowedClientIds = new Set();
-    if (permissionSet.has(PERMISSIONS.SOCKET_CONNECT)) {
-      if (!Array.isArray(clientIds) || clientIds.length === 0) {
-        throw new Error(
-          `AUTH_KEY_PAIRS[${index}].clientIds phải là array không rỗng khi có quyền socket:connect`,
-        );
-      }
-
+    if (Array.isArray(clientIds) && clientIds.length > 0) {
+      // clientIds là optional — nếu khai báo thì chỉ cho phép đúng danh sách đó.
+      // Nếu không khai báo, key được phép dùng mọi clientId (dùng chung một key cho tất cả client).
       for (const rawClientId of clientIds) {
         const clientId = normalizeClientId(rawClientId);
         if (!clientId) {
@@ -234,7 +230,9 @@ class HmacAuthenticator {
     return {
       keyId: credential.keyId,
       permissions: [...credential.permissions],
+      // clientIds rỗng nghĩa là key được phép dùng mọi clientId.
       clientIds: [...credential.clientIds],
+      allowAllClientIds: credential.clientIds.size === 0,
     };
   }
 

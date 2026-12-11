@@ -17,17 +17,21 @@ const {
 const SOCKET_SECRET = 'socket-secret-with-at-least-32-bytes-value';
 const API_SECRET = 'backend-secret-with-at-least-32-bytes-value';
 
-function createAuthenticator() {
+function createAuthenticator({ clientIds } = {}) {
+  const socketKey = {
+    keyId: 'socket-client',
+    secret: SOCKET_SECRET,
+    permissions: [PERMISSIONS.SOCKET_CONNECT],
+  };
+  if (clientIds) {
+    socketKey.clientIds = clientIds;
+  }
+
   const credentials = loadKeyPairs(
     JSON.stringify([
+      socketKey,
       {
-        keyId: 'socket-client',
-        secret: SOCKET_SECRET,
-        permissions: [PERMISSIONS.SOCKET_CONNECT],
-        clientIds: ['client-123'],
-      },
-      {
-        keyId: 'backend-api',
+        keyId: 'spring-integrator',
         secret: API_SECRET,
         permissions: [PERMISSIONS.MESSAGE_EMIT],
       },
@@ -50,27 +54,20 @@ function createSocketRequest(overrides = {}) {
   return request;
 }
 
-test('xác thực Socket.IO HMAC hợp lệ', () => {
+test('xác thực Socket.IO HMAC hợp lệ — key không bind clientIds', () => {
   const authenticator = createAuthenticator();
   const principal = authenticator.authenticate(createSocketRequest());
   assert.equal(principal.keyId, 'socket-client');
-  assert.deepEqual(principal.clientIds, ['client-123']);
+  assert.equal(principal.allowAllClientIds, true);
+  assert.deepEqual(principal.clientIds, []);
 });
 
-test('bắt buộc bind clientIds cho key có quyền socket:connect', () => {
-  assert.throws(
-    () =>
-      loadKeyPairs(
-        JSON.stringify([
-          {
-            keyId: 'unbound-socket-key',
-            secret: SOCKET_SECRET,
-            permissions: [PERMISSIONS.SOCKET_CONNECT],
-          },
-        ]),
-      ),
-    /clientIds phải là array không rỗng/,
-  );
+test('xác thực Socket.IO HMAC hợp lệ — key bind clientIds cụ thể', () => {
+  const authenticator = createAuthenticator({ clientIds: ['client-123'] });
+  const principal = authenticator.authenticate(createSocketRequest());
+  assert.equal(principal.keyId, 'socket-client');
+  assert.equal(principal.allowAllClientIds, false);
+  assert.deepEqual(principal.clientIds, ['client-123']);
 });
 
 test('từ chối replay cùng nonce', () => {
@@ -102,7 +99,7 @@ test('từ chối signature sai và timestamp hết hạn', () => {
 
 test('từ chối key không có permission', () => {
   const authenticator = createAuthenticator();
-  const request = createSocketRequest({ keyId: 'backend-api' });
+  const request = createSocketRequest({ keyId: 'spring-integrator' });
   request.payload = buildSocketSignaturePayload(request);
   request.signature = signHmac(API_SECRET, request.payload);
 
@@ -119,7 +116,7 @@ test('xác thực canonical HTTP payload với hash raw body', () => {
   const authenticator = createAuthenticator();
   const body = Buffer.from('{"data":{"text":"hello"},"clientIds":["client-123"]}');
   const request = {
-    keyId: 'backend-api',
+    keyId: 'spring-integrator',
     method: 'POST',
     requestPath: '/api/messages/emit',
     timestamp: String(Date.now()),
@@ -137,5 +134,5 @@ test('xác thực canonical HTTP payload với hash raw body', () => {
     permission: PERMISSIONS.MESSAGE_EMIT,
   });
 
-  assert.equal(principal.keyId, 'backend-api');
+  assert.equal(principal.keyId, 'spring-integrator');
 });

@@ -36,7 +36,7 @@ function createSocketAuthMiddleware(authenticator) {
         permission: PERMISSIONS.SOCKET_CONNECT,
       });
 
-      if (!principal.clientIds.includes(clientId)) {
+      if (!principal.allowAllClientIds && !principal.clientIds.includes(clientId)) {
         throw new AuthError('client_id_not_allowed', 403);
       }
 

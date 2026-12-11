@@ -14,7 +14,7 @@ class EventsClient {
    * @param {{keyId?:string, secret?:string, clientId?:string|number}} [credentials]
    */
   constructor(
-    url = process.env.URL || 'http://localhost:3000',
+    url = process.env.SOCKET_URL || process.env.URL || 'http://localhost:3000',
     opts = {},
     credentials = {},
   ) {

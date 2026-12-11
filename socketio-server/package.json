@@ -6,11 +6,11 @@
   "type": "commonjs",
   "main": "dist/server.js",
   "scripts": {
-    "build": "node build.mjs",
+    "curl:emit": "node scripts/curl-emit.mjs",
     "package:offline": "npm run build && node package-release.mjs",
-    "dev": "node --watch src/index.js",
-    "start": "node src/index.js",
-    "start:prod": "node dist/server.js",
+    "dev": "node --env-file=.env --watch src/index.js",
+    "start": "node --env-file=.env src/index.js",
+    "start:prod": "node --env-file=.env --enable-source-maps dist/server.js",
     "test": "node --test"
   },
   "dependencies": {

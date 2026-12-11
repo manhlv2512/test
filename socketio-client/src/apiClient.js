@@ -8,7 +8,7 @@ class MessageApiClient {
    * @param {{keyId?:string, secret?:string}} [credentials]
    */
   constructor(
-    baseUrl = process.env.URL || 'http://localhost:3000',
+    baseUrl = process.env.API_URL || process.env.URL || 'http://localhost:3001',
     credentials = {},
   ) {
     this.baseUrl = baseUrl.replace(/\/$/, '');

@@ -8,12 +8,16 @@ services:
     init: true
     restart: unless-stopped
     ports:
+      # PORT: Spring Boot → API emit (nội bộ, có thể không expose ra ngoài)
+      - "${PORT:-3001}:3001"
+      # SOCKET_PORT: AngularJS client kết nối Socket.IO
       - "${SOCKET_PORT:-3000}:3000"
     environment:
       NODE_ENV: production
       APP_ENV: "${APP_ENV:-dev}"
       HOST: 0.0.0.0
-      PORT: 3000
+      PORT: 3001
+      SOCKET_PORT: 3000
       EVENTS_FILE: /app/data/events.json
       AUTH_KEY_PAIRS: "${AUTH_KEY_PAIRS:?AUTH_KEY_PAIRS must be configured in the environment file}"
       AUTH_MAX_CLOCK_SKEW_MS: "${AUTH_MAX_CLOCK_SKEW_MS:-300000}"
@@ -30,7 +34,7 @@ services:
     security_opt:
       - no-new-privileges:true
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/health"]
       interval: 30s
       timeout: 5s
       start_period: 10s

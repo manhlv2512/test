@@ -6,10 +6,11 @@
   "type": "commonjs",
   "main": "src/client.js",
   "scripts": {
-    "start": "node src/cli.js",
-    "cli": "node src/cli.js",
-    "demo": "node src/demo.js",
-    "emit-api": "node src/emit-api.js"
+    "start": "node --env-file=.env src/cli.js",
+    "cli": "node --env-file=.env src/cli.js",
+    "demo": "node --env-file=.env src/demo.js",
+    "multi": "node --env-file=.env src/multi-client-demo.js",
+    "emit-api": "node --env-file=.env src/emit-api.js"
   },
   "dependencies": {
     "socket.io-client": "^4.8.3"

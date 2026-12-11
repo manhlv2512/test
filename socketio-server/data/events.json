@@ -1,11 +1,9 @@
 [
   {
     "name": "chat",
-    "meta": {
-      "desc": "phong chat"
-    },
+    "meta": {},
     "createdAt": "2026-09-22T00:06:11.751Z",
-    "updatedAt": "2026-09-22T02:36:32.601Z"
+    "updatedAt": "2026-12-11T11:29:17.938Z"
   },
   {
     "name": "room1",

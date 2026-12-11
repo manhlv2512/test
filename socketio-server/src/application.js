@@ -29,11 +29,14 @@ class SocketServerApplication {
     this.eventStore = new EventStore(config.eventsFile);
     this.eventStore.load();
 
+    // HTTP server: Express API — Spring Boot gọi vào đây.
     this.expressApp = express();
     this.configureHttpMiddleware();
-
     this.httpServer = http.createServer(this.expressApp);
-    this.io = new Server(this.httpServer, {
+
+    // Socket server: Socket.IO riêng — AngularJS kết nối vào đây.
+    this.socketHttpServer = http.createServer();
+    this.io = new Server(this.socketHttpServer, {
       cors: { origin: config.corsOrigin },
     });
 
@@ -62,7 +65,6 @@ class SocketServerApplication {
       express.json({
         limit: this.config.jsonBodyLimit,
         verify(req, _res, buffer) {
-          // HMAC phải hash đúng bytes đã gửi, không stringify lại req.body.
           req.rawBody = Buffer.from(buffer);
         },
       }),
@@ -89,7 +91,6 @@ class SocketServerApplication {
       if (err && err.type === 'entity.too.large') {
         return res.status(413).json({ ok: false, error: 'Request body quá lớn' });
       }
-
       this.logger.error('[http] lỗi xử lý request:', err);
       return res.status(500).json({ ok: false, error: 'Internal server error' });
     });
@@ -100,18 +101,30 @@ class SocketServerApplication {
       return;
     }
 
-    await new Promise((resolve, reject) => {
-      const onError = (err) => reject(err);
-      this.httpServer.once('error', onError);
-      this.httpServer.listen(this.config.port, this.config.host, () => {
-        this.httpServer.off('error', onError);
-        resolve();
+    const listenOn = (server, port) =>
+      new Promise((resolve, reject) => {
+        const onError = (err) => reject(err);
+        server.once('error', onError);
+        server.listen(port, this.config.host, () => {
+          server.off('error', onError);
+          resolve();
+        });
       });
-    });
+
+    await Promise.all([
+      listenOn(this.httpServer, this.config.httpPort),
+      listenOn(this.socketHttpServer, this.config.socketPort),
+    ]);
 
     this.started = true;
     this.logger.log(
-      `[server] listening on http://${this.config.host}:${this.config.port}; restoredEvents=${this.eventStore.list().length}`,
+      `[server] http   → http://${this.config.host}:${this.config.httpPort}  (API)`,
+    );
+    this.logger.log(
+      `[server] socket → http://${this.config.host}:${this.config.socketPort}  (Socket.IO)`,
+    );
+    this.logger.log(
+      `[server] restoredEvents=${this.eventStore.list().length}`,
     );
   }
 
@@ -126,9 +139,14 @@ class SocketServerApplication {
       this.logger.error('[events] Không thể persist khi shutdown:', err);
     }
 
-    await new Promise((resolve) => {
-      this.io.close(() => resolve());
-    });
+    const closeServer = (server) =>
+      new Promise((resolve) => server.close(() => resolve()));
+
+    await Promise.all([
+      new Promise((resolve) => this.io.close(() => resolve())),
+      closeServer(this.httpServer),
+    ]);
+
     this.started = false;
   }
 }
