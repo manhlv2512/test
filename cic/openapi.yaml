@@ -1,0 +1,213 @@
+openapi: 3.0.3
+info:
+  title: CIC Gateway API
+  version: 1.0.0
+  description: Gateway for CIC realtime query and file download.
+servers:
+  - url: http://localhost:3000
+paths:
+  /health:
+    get:
+      summary: Liveness probe (no authentication)
+      security: []
+      responses:
+        "200":
+          description: Service is running
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  requestId: { type: string }
+  /api/v1/cic/query:
+    post:
+      summary: CIC realtime query
+      security:
+        - ApiKey: []
+          ApiSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/QueryRequest" }
+      responses:
+        "200":
+          description: Query result. data is the unmodified CIC payload.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  requestId: { type: string }
+                  transId: { type: string }
+                  data: { type: object, additionalProperties: true }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+        "504": { $ref: "#/components/responses/Error" }
+  /api/v1/cic/query-batch:
+    post:
+      summary: Query many subjects for several products
+      description: |
+        Every subject is queried for every product in productTypes in parallel
+        (bounded by CIC_BATCH_CONCURRENCY). A failing call is reported on its own item;
+        the HTTP status is 200 whenever the batch was accepted and executed.
+      security:
+        - ApiKey: []
+          ApiSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BatchQueryRequest" }
+      responses:
+        "200":
+          description: Per-item results grouped by subject
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BatchQueryResponse" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/v1/cic/download:
+    post:
+      summary: Download CIC files
+      security:
+        - ApiKey: []
+          ApiSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DownloadRequest" }
+      responses:
+        "200":
+          description: JSON result, or the file streamed as binary.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  requestId: { type: string }
+                  data: { type: object, additionalProperties: true }
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+        "504": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    ApiKey: { type: apiKey, in: header, name: x-api-key }
+    ApiSecret: { type: apiKey, in: header, name: x-api-secret }
+  schemas:
+    QueryRequest:
+      type: object
+      additionalProperties: false
+      required: [TenKH, CCCD_HoChieu, LoaiGT, MaSP]
+      properties:
+        TenKH: { type: string, minLength: 1, maxLength: 255, example: "Nguyễn Văn 305" }
+        CCCD_HoChieu: { type: string, minLength: 1, maxLength: 100, example: "010000000305" }
+        LoaiGT: { type: integer, minimum: 1, example: 1 }
+        MaSP: { type: string, enum: [S11T, R11T] }
+    BatchQueryRequest:
+      type: object
+      additionalProperties: false
+      required: [subjects, productTypes]
+      properties:
+        subjects:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: One entry per ID document. A person with several documents appears several times.
+          items:
+            type: object
+            additionalProperties: false
+            required: [idCard, docType, fullName]
+            properties:
+              idCard: { type: string, minLength: 1, maxLength: 100, example: "001201001234" }
+              docType: { type: integer, minimum: 1, example: 1 }
+              fullName: { type: string, minLength: 1, maxLength: 255, example: "Nguyễn Văn A" }
+        productTypes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { type: string, enum: [S11T, R11T] }
+          example: [S11T, R11T]
+    BatchQueryResponse:
+      type: object
+      properties:
+        requestId: { type: string }
+        summary:
+          type: object
+          properties:
+            subjects: { type: integer }
+            requests: { type: integer }
+            success: { type: integer }
+            failed: { type: integer }
+        subjects:
+          type: array
+          items:
+            type: object
+            properties:
+              index: { type: integer }
+              idCard: { type: string }
+              docType: { type: integer }
+              fullName: { type: string }
+              results:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    productType: { type: string, enum: [S11T, R11T] }
+                    status: { type: string, enum: [SUCCESS, FAILED] }
+                    transId: { type: string }
+                    data: { type: object, additionalProperties: true }
+                    error:
+                      type: object
+                      properties:
+                        code: { type: string }
+                        message: { type: string }
+    DownloadRequest:
+      type: object
+      additionalProperties: false
+      required: [YcIDs]
+      properties:
+        YcIDs:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items: { type: string, minLength: 1, maxLength: 100, example: "TPB260616.0014.R11T" }
+    Error:
+      type: object
+      properties:
+        requestId: { type: string }
+        error:
+          type: object
+          properties:
+            code: { type: string, example: VALIDATION_ERROR }
+            message: { type: string }
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field: { type: string }
+                  message: { type: string }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
