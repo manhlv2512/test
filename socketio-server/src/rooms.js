@@ -1,7 +1,7 @@
 'use strict';
 
-const USER_ROOM_PREFIX = 'user_';
-const MAX_CLIENT_ID_LENGTH = 128;
+const USER_ROOM_PREFIX = process.env.USER_ROOM_PREFIX || 'user_';
+const MAX_CLIENT_ID_LENGTH = Number(process.env.MAX_CLIENT_ID_LENGTH) || 128;
 
 /**
  * Chuẩn hóa clientId dùng chung cho handshake và HTTP API.

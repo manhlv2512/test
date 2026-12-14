@@ -2,241 +2,121 @@
 
 Socket.IO server hỗ trợ:
 
-- đăng ký event động và lưu danh sách event vào JSON;
-- room riêng cho từng client theo tên `user_<clientId>`;
-- HTTP API gửi event `message` tới nhiều client;
-- xác thực Socket.IO và HTTP API bằng cặp `keyId`/`secret` với HMAC-SHA256.
+- Đăng ký event động, lưu bền vững vào JSON.
+- Room riêng cho từng client: `user_<clientId>`.
+- HTTP API nhận yêu cầu từ Spring Boot và emit `message` tới các client.
+- Xác thực Socket.IO và HTTP API bằng HMAC-SHA256.
 
-## Cài đặt
+## Mô hình triển khai
+
+```text
+Spring Boot  →  POST :PORT/api/messages/emit  →  Socket.IO Server  →  emit "message"  →  AngularJS clients
+                (xác thực HMAC)                   room user_<clientId>                     ws://:SOCKET_PORT
+```
+
+---
+
+## Cài đặt & chạy local
 
 ```bash
 cd socketio-server
 npm ci
+cp .env.example .env
+# Điền AUTH_KEY_PAIRS với secret thật (xem phần Cấu hình bên dưới)
+npm run dev
 ```
 
-## Cấu hình key pair
+Server khởi động hai port:
 
-Server bắt buộc có biến môi trường `AUTH_KEY_PAIRS`. Mỗi key gồm:
+```
+http://0.0.0.0:PORT        → Express HTTP (health + API emit)
+http://0.0.0.0:SOCKET_PORT → Socket.IO (AngularJS kết nối)
+```
 
-- `keyId`: mã công khai để server tìm secret tương ứng;
-- `secret`: khóa bí mật tối thiểu 32 bytes, không gửi qua mạng;
-- `permissions`: một hoặc nhiều quyền `socket:connect`, `message:emit`;
-- `clientIds`: các client ID mà key được phép đại diện; bắt buộc với key có quyền `socket:connect`.
+---
 
-Tạo hai secret ngẫu nhiên và cấu hình hai key riêng theo nguyên tắc ít quyền nhất:
+## Cấu hình
+
+Tất cả cấu hình qua file `.env`. Xem `.env.example` để biết đầy đủ các biến.
+
+| Biến | Mặc định | Mô tả |
+|------|----------|-------|
+| `AUTH_KEY_PAIRS` | **bắt buộc** | JSON array key pair (xem bên dưới) |
+| `PORT` | `4001` | Cổng HTTP API — Spring Boot gọi vào đây |
+| `SOCKET_PORT` | `4000` | Cổng Socket.IO — AngularJS kết nối vào đây |
+| `HOST` | `0.0.0.0` | Interface lắng nghe |
+| `CORS_ORIGINS` | `*` | Origin được phép kết nối Socket.IO (browser) |
+| `AUTH_MAX_CLOCK_SKEW_MS` | `300000` | Sai lệch timestamp tối đa (ms) |
+| `USER_ROOM_PREFIX` | `user_` | Tiền tố room của từng client |
+| `MAX_CLIENT_ID_LENGTH` | `128` | Độ dài tối đa clientId |
+| `EVENTS_FILE` | `./data/events.json` | File lưu dynamic event |
+| `JSON_BODY_LIMIT` | `1mb` | Giới hạn kích thước request body |
+
+### Cấu hình AUTH_KEY_PAIRS
+
+Tạo hai key riêng theo nguyên tắc ít quyền nhất:
 
 ```bash
 SOCKET_SECRET="$(openssl rand -hex 32)"
 API_SECRET="$(openssl rand -hex 32)"
-
-export AUTH_KEY_PAIRS="$(printf '[{"keyId":"socket-client","secret":"%s","permissions":["socket:connect"],"clientIds":["client-123"]},{"keyId":"spring-integrator","secret":"%s","permissions":["message:emit"]}]' "$SOCKET_SECRET" "$API_SECRET")"
 ```
-
-Giữ lại `SOCKET_SECRET` để cấu hình client và `API_SECRET` để cấu hình service gọi HTTP API. Không commit secret vào Git.
-
-Các biến môi trường:
-
-| Biến | Mặc định | Mô tả |
-|------|----------|-------|
-| `AUTH_KEY_PAIRS` | bắt buộc | JSON array chứa các key pair |
-| `AUTH_MAX_CLOCK_SKEW_MS` | `300000` | Sai lệch timestamp tối đa, từ 1 giây đến 1 giờ |
-| `PORT` | `3000` | Cổng HTTP và Socket.IO |
-| `EVENTS_FILE` | `./data/events.json` | File lưu dynamic event |
-
-Khởi động trong cùng terminal đã export biến môi trường:
-
-```bash
-npm start
-```
-
-Server từ chối khởi động nếu thiếu key, secret ngắn hơn 32 bytes, permission không hợp lệ hoặc socket key chưa bind `clientIds`.
-
-## Xác thực Socket.IO
-
-Client gửi các trường sau trong `handshake.auth`:
-
-```text
-keyId, clientId, timestamp, nonce, signature
-```
-
-Canonical payload để ký:
-
-```js
-JSON.stringify([
-  'socket.connect',
-  keyId,
-  clientId,
-  timestamp,
-  nonce,
-]);
-```
-
-Chữ ký:
-
-```js
-crypto.createHmac('sha256', secret).update(canonicalPayload).digest('hex');
-```
-
-- `timestamp` là Unix time milliseconds dạng chuỗi.
-- `nonce` là giá trị ngẫu nhiên dùng một lần, gồm 16–128 ký tự chữ, số, `_` hoặc `-`.
-- Key phải có permission `socket:connect`, đồng thời `clientId` phải nằm trong `clientIds` của key đó.
-- Sau khi xác thực, server cho socket vào room `user_<clientId>`. Việc bind key với `clientIds` ngăn client đổi ID để vào room của người khác.
-- Client bị từ chối với `connect_error: Unauthorized` nếu xác thực thất bại.
-
-Project [`socketio-client`](../socketio-client) đã tự tạo chữ ký mới cho cả connect và reconnect.
-
-## Gửi message bằng HTTP API
-
-### Endpoint
-
-```http
-POST /api/messages/emit
-Content-Type: application/json
-```
-
-Body:
 
 ```json
-{
-  "data": {"title": "Thông báo", "content": "Xin chào"},
-  "clientIds": ["client-123", "client-456"]
-}
+[
+  {
+    "keyId": "socket-client",
+    "secret": "<SOCKET_SECRET>",
+    "permissions": ["socket:connect"]
+  },
+  {
+    "keyId": "spring-integrator",
+    "secret": "<API_SECRET>",
+    "permissions": ["message:emit"]
+  }
+]
 ```
 
-HTTP headers xác thực:
+- Key `socket:connect` dùng cho AngularJS kết nối Socket.IO. `clientIds` là optional — không khai báo thì cho phép mọi clientId.
+- Key `message:emit` dùng cho Spring Boot gọi HTTP API.
+- Server từ chối khởi động nếu thiếu `AUTH_KEY_PAIRS` hoặc secret ngắn hơn 32 bytes.
 
-```text
-x-api-key: <keyId>
-x-timestamp: <Unix milliseconds>
-x-nonce: <random nonce>
-x-signature: <HMAC-SHA256 hex>
-```
+---
 
-Canonical payload HTTP:
+## Scripts
 
-```js
-const bodyHash = sha256(rawRequestBody).digest('hex');
-const canonicalPayload = JSON.stringify([
-  'http.request',
-  keyId,
-  method.toUpperCase(),
-  requestPath,
-  timestamp,
-  nonce,
-  bodyHash,
-]);
-```
+| Script | Mô tả |
+|--------|-------|
+| `npm run dev` | Chạy local với `--watch`, tự restart khi sửa code |
+| `npm start` | Chạy từ source (`src/index.js`) |
+| `npm test` | Chạy unit test |
+| `npm run build` | Bundle source → `dist/server.js` bằng esbuild |
+| `npm run package:offline` | Build + đóng gói release `.tgz` |
+| `npm run save-image` | Pull và lưu Docker image thành `.tar` |
+| `npm run curl:emit` | Sinh curl command có HMAC signature |
 
-`requestPath` phải khớp chính xác URL request, ví dụ `/api/messages/emit`. Chữ ký phải được tính trên đúng chuỗi body được gửi đi, không stringify JSON lại sau khi ký. Key phải có permission `message:emit`.
+---
 
-Có thể gọi bằng helper trong project client:
+## Build & đóng gói
+
+### 1. Build artifact
+
+esbuild bundle toàn bộ source và runtime dependencies vào một file duy nhất. Container không cần `npm install`.
 
 ```bash
-cd ../socketio-client
-URL=http://localhost:3000 \
-API_KEY_ID=spring-integrator \
-API_SECRET="$API_SECRET" \
-npm run emit-api -- client-123,client-456 '{"title":"Thông báo","content":"Xin chào"}'
-```
-
-Controller xử lý từng client:
-
-1. Tạo room `user_<clientId>`.
-2. Kiểm tra room có socket đang kết nối.
-3. Emit event `message` với payload đúng bằng `data` nếu room tồn tại.
-4. Trả client không có room trong danh sách `offline`.
-
-Response mẫu:
-
-```json
-{
-  "ok": true,
-  "event": "message",
-  "requestedClientCount": 2,
-  "uniqueClientCount": 2,
-  "delivered": [
-    {"clientId": "client-123", "room": "user_client-123", "socketCount": 1}
-  ],
-  "offline": [
-    {"clientId": "client-456", "room": "user_client-456"}
-  ]
-}
-```
-
-`clientIds` nhận chuỗi không rỗng hoặc số hữu hạn, tối đa 1000 phần tử. ID trùng chỉ được emit một lần. Prefix `user_` được dành riêng cho user room.
-
-## Chống replay
-
-Server chỉ chấp nhận timestamp trong khoảng `AUTH_MAX_CLOCK_SKEW_MS` và mỗi cặp `keyId`/`nonce` chỉ được dùng một lần. Nonce hiện được lưu trong bộ nhớ của một process. Khi chạy nhiều instance, cần thay nonce store bằng Redis hoặc kho dùng chung.
-
-HMAC xác thực request nhưng không mã hóa nội dung. Dùng HTTPS/WSS ở production và lưu secret trong secret manager hoặc vault.
-
-## Dynamic events
-
-| Event | Payload | Mô tả |
-|-------|---------|-------|
-| `events:register` | `{ name, meta? }` | Đăng ký event và lưu vào JSON |
-| `events:unregister` | `{ name }` | Hủy event |
-| `events:list` | – | Lấy danh sách event bằng ack callback |
-
-Dynamic event không được bắt đầu bằng `user_`. Khi restart, server nạp lại danh sách từ `data/events.json`.
-
-Health check `GET /health` không yêu cầu xác thực.
-
-## Cấu trúc code
-
-Code dùng mô hình hybrid:
-
-- class cho application lifecycle, controller, service, Socket.IO gateway, authenticator và store;
-- function cho route, middleware và utility thuần.
-
-```text
-src/
-├── application.js                 # composition root và lifecycle
-├── auth/hmacAuth.js               # HmacAuthenticator
-├── controllers/messageController.js
-├── services/
-│   ├── MessageService.js          # kiểm tra room và emit
-│   └── DynamicEventService.js
-├── sockets/SocketGateway.js       # connection và socket handlers
-├── middleware/
-├── routes/
-└── index.js                       # entrypoint + graceful shutdown
-```
-
-## Build không cần `node_modules` ở runtime
-
-```bash
-npm ci
-npm test
 npm run build
+# → dist/server.js      ~1.6MB
+# → dist/server.js.map
 ```
 
-esbuild bundle source cùng toàn bộ runtime dependencies vào:
-
-```text
-dist/server.js
-dist/server.js.map
-```
-
-Container chỉ chạy `node dist/server.js`; không chạy `npm install` và không cần mount `node_modules`. Hai native accelerator tùy chọn của `ws` (`bufferutil`, `utf-8-validate`) không bắt buộc; Socket.IO tự dùng implementation JavaScript khi chúng không tồn tại.
-
-Nếu thêm dependency mới có native addon hoặc đọc file asset tại runtime, cần kiểm tra lại bundle trên đúng image Node đích.
-
-## Tạo gói triển khai offline
+### 2. Đóng gói offline release
 
 ```bash
 npm run package:offline
+# → release/socketio-dynamic-events-1.0.0.tgz
+# → release/socketio-dynamic-events-1.0.0.tgz.sha256
 ```
 
-Kết quả:
-
-```text
-release/socketio-dynamic-events-1.0.0.tgz
-release/socketio-dynamic-events-1.0.0.tgz.sha256
-```
-
-Gói `.tgz` chỉ chứa:
+Gói chỉ chứa:
 
 ```text
 socketio-dynamic-events-1.0.0/
@@ -247,88 +127,205 @@ socketio-dynamic-events-1.0.0/
 └── manifest.json
 ```
 
-Xác minh và giải nén tại server không có internet:
+### 3. Lưu Docker image (cluster chưa có internet)
 
 ```bash
-cd release
-shasum -a 256 -c socketio-dynamic-events-1.0.0.tgz.sha256
+npm run save-image
+# → release/node-20-alpine.tar
+```
+
+Hoặc chỉ định image khác:
+
+```bash
+node scripts/save-image.mjs node:22-alpine
+```
+
+---
+
+## Triển khai
+
+### Máy có internet → chuyển sang server
+
+```bash
+# Build và đóng gói
+npm run package:offline
+npm run save-image
+
+# Copy sang server
+scp release/socketio-dynamic-events-1.0.0.tgz user@server:/deploy/
+scp release/node-20-alpine.tar               user@server:/deploy/
+```
+
+### Trên server offline
+
+```bash
+cd /deploy
+
+# 1. Load Docker image
+docker load -i node-20-alpine.tar
+
+# 2. Giải nén artifact
 tar -xzf socketio-dynamic-events-1.0.0.tgz
 cd socketio-dynamic-events-1.0.0
+
+# 3. Cấu hình
+cp .env.example .env
+# Điền AUTH_KEY_PAIRS, PORT, SOCKET_PORT, CORS_ORIGINS...
+
+# 4. Tạo thư mục data
+mkdir -p runtime/dev/data
+
+# 5. Khởi động
+docker compose --env-file .env up -d
 ```
 
-## Chuẩn bị image Node cho cluster offline
-
-Nếu cluster đã có `node:20-alpine`, đặt `PULL_POLICY=never`. Nếu chưa có, tải ở máy có internet rồi chuyển file image:
+### Xem log
 
 ```bash
-# Máy có internet
-docker pull node:20-alpine
-docker save -o node-20-alpine.tar node:20-alpine
-
-# Server offline
-docker load -i node-20-alpine.tar
-docker image inspect node:20-alpine >/dev/null
+docker compose --env-file .env logs -f socket-server
 ```
 
-Có thể thay `NODE_IMAGE` bằng image Node trong registry nội bộ.
+### Kiểm tra health
 
-## Triển khai DEV, SIT và PROD bằng image chung
+```bash
+curl http://localhost:4001/health
+# {"ok":true}
+```
 
-Tạo file môi trường riêng, không commit secret:
+---
+
+## HTTP API
+
+### POST /api/messages/emit
+
+Spring Boot gọi endpoint này để emit message tới các client.
+
+**Headers xác thực:**
+
+```
+x-api-key:   <keyId>
+x-timestamp: <Unix milliseconds>
+x-nonce:     <random hex 32 chars>
+x-signature: <HMAC-SHA256 hex>
+```
+
+**Body:**
+
+```json
+{
+  "data": { "type": "ORDER_UPDATED", "orderId": 1001 },
+  "clientIds": ["client-123", "client-456"]
+}
+```
+
+**Response:**
+
+```json
+{
+  "ok": true,
+  "event": "message",
+  "requestedClientCount": 2,
+  "uniqueClientCount": 2,
+  "delivered": [
+    { "clientId": "client-123", "room": "user_client-123", "socketCount": 1 }
+  ],
+  "offline": [
+    { "clientId": "client-456", "room": "user_client-456" }
+  ]
+}
+```
+
+**Sinh curl mẫu:**
+
+```bash
+node scripts/curl-emit.mjs client-123 '{"type":"ORDER_UPDATED","orderId":1001}'
+# Hoặc gọi luôn:
+node scripts/curl-emit.mjs client-123 '{"type":"ORDER_UPDATED","orderId":1001}' | bash
+```
+
+**Canonical payload để tính signature:**
+
+```js
+const bodyHash = crypto.createHash('sha256').update(rawBody).digest('hex');
+const payload  = JSON.stringify([
+  'http.request', keyId, 'POST', '/api/messages/emit',
+  timestamp, nonce, bodyHash,
+]);
+const signature = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+```
+
+Signature hết hạn sau `AUTH_MAX_CLOCK_SKEW_MS` (mặc định 5 phút). Mỗi nonce chỉ dùng một lần.
+
+---
+
+## Socket.IO — xác thực khi kết nối
+
+AngularJS gửi các trường sau trong `handshake.auth`:
+
+```js
+{
+  keyId:     'socket-client',
+  clientId:  'client-123',
+  timestamp: String(Date.now()),
+  nonce:     '<random hex>',
+  signature: '<HMAC-SHA256 hex>',
+}
+```
+
+**Canonical payload:**
+
+```js
+const payload  = JSON.stringify([
+  'socket.connect', keyId, clientId, timestamp, nonce,
+]);
+const signature = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+```
+
+Sau khi xác thực thành công, server join socket vào room `user_<clientId>`. Client nhận message qua event `message`.
+
+---
+
+## Dynamic events
+
+| Event Socket.IO | Payload | Mô tả |
+|-----------------|---------|-------|
+| `events:register` | `{ name, meta? }` | Đăng ký event động, lưu vào JSON |
+| `events:unregister` | `{ name }` | Hủy event |
+| `events:list` | – | Lấy danh sách (ack callback) |
+
+Dynamic event không được dùng prefix `user_`. Danh sách được khôi phục từ `EVENTS_FILE` khi restart.
+
+---
+
+## Cấu trúc code
 
 ```text
-.env.dev
-.env.sit
-.env.prod
+src/
+├── index.js                        # entrypoint + graceful shutdown
+├── application.js                  # composition root, lifecycle
+├── config.js                       # đọc và validate biến môi trường
+├── rooms.js                        # USER_ROOM_PREFIX, getUserRoomName
+├── auth/
+│   └── hmacAuth.js                 # HmacAuthenticator, loadKeyPairs
+├── middleware/
+│   ├── requireApiAuth.js           # xác thực HTTP API
+│   └── socketAuth.js               # xác thực Socket.IO handshake
+├── controllers/
+│   └── messageController.js        # validate request, gọi MessageService
+├── services/
+│   ├── MessageService.js           # kiểm tra room, emit message
+│   └── DynamicEventService.js      # quản lý dynamic event
+├── sockets/
+│   └── SocketGateway.js            # connection handler, bind event
+├── routes/
+│   └── messageRoutes.js
+└── eventStore.js                   # đọc/ghi events.json
 ```
 
-Mỗi file phải có `SOCKET_PORT` và `DATA_DIR` riêng. Ví dụ DEV:
-
-```dotenv
-NODE_IMAGE=node:20-alpine
-PULL_POLICY=never
-APP_ENV=dev
-SOCKET_PORT=3000
-DIST_DIR=./dist
-DATA_DIR=./runtime/dev/data
-CORS_ORIGINS=https://dev.example.com
-AUTH_KEY_PAIRS=[...]
-```
-
-Tạo secret
-openssl rand -hex 32
-
-Khởi động từng môi trường với Compose project riêng:
-
-```bash
-mkdir -p runtime/dev/data runtime/sit/data runtime/prod/data
-
-docker compose -p socket-dev  --env-file .env.dev  up -d
-docker compose -p socket-sit  --env-file .env.sit  up -d
-docker compose -p socket-prod --env-file .env.prod up -d
-```
-
-Compose chỉ chạy image Node có sẵn và bind-mount `dist` read-only:
-
-```yaml
-image: ${NODE_IMAGE:-node:20-alpine}
-command: ["node", "--enable-source-maps", "dist/server.js"]
-volumes:
-  - ${DIST_DIR:-./dist}:/app/dist:ro
-  - ${DATA_DIR:-./runtime/dev/data}:/app/data
-```
-
-`.env` được Compose inject thành environment variables, không cần mount vào container. Log được ghi ra stdout/stderr và Docker tự rotate theo `max-size`/`max-file`:
-
-```bash
-docker compose -p socket-dev --env-file .env.dev logs -f socket-server
-```
-
-Nếu cả máy build cũng không có internet, nên dùng npm registry nội bộ (Nexus, Artifactory hoặc Verdaccio) hoặc chuẩn bị npm cache trước và chạy `npm ci --offline`. Không copy `node_modules` từ macOS/Windows sang Linux.
+---
 
 ## Kiểm thử
 
 ```bash
 npm test
-npm run build
 ```

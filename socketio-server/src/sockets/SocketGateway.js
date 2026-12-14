@@ -1,6 +1,6 @@
 'use strict';
 
-const { createSocketAuthMiddleware } = require('../middleware/socketAuth');
+const { createSocketAuthMiddleware } = require('../middleware/socket');
 
 class SocketGateway {
   /**

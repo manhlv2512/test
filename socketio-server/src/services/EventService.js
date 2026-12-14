@@ -13,7 +13,7 @@ const RESERVED_EVENT_NAMES = new Set([
   'message',
 ]);
 
-class DynamicEventService {
+class EventService {
   /**
    * @param {import('socket.io').Server} io
    * @param {import('../eventStore').EventStore} store
@@ -99,4 +99,4 @@ class DynamicEventService {
   }
 }
 
-module.exports = { DynamicEventService, RESERVED_EVENT_NAMES };
+module.exports = { EventService, RESERVED_EVENT_NAMES };

@@ -6,9 +6,9 @@ const { Server } = require('socket.io');
 const { PERMISSIONS } = require('./auth/hmacAuth');
 const { MessageController } = require('./controllers/messageController');
 const { EventStore } = require('./eventStore');
-const { requireApiAuth } = require('./middleware/requireApiAuth');
-const { createMessageRouter } = require('./routes/messageRoutes');
-const { DynamicEventService } = require('./services/DynamicEventService');
+const { requireApiAuth } = require('./middleware/api');
+const { createMessageRouter } = require('./routes/index');
+const { EventService } = require('./services/EventService');
 const { MessageService } = require('./services/MessageService');
 const { SocketGateway } = require('./sockets/SocketGateway');
 
@@ -42,7 +42,7 @@ class SocketServerApplication {
 
     this.messageService = new MessageService(this.io);
     this.messageController = new MessageController(this.messageService);
-    this.dynamicEventService = new DynamicEventService(
+    this.dynamicEventService = new EventService(
       this.io,
       this.eventStore,
       logger,

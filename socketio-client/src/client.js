@@ -37,6 +37,18 @@ class EventsClient {
       };
     }
 
+    if (!socketOptions.path && process.env.SOCKET_PATH) {
+      socketOptions.path = process.env.SOCKET_PATH;
+    }
+
+    // Cho phép self-signed cert khi SOCKET_REJECT_UNAUTHORIZED=false (dev/SIT only)
+    if (
+      process.env.SOCKET_REJECT_UNAUTHORIZED === 'false' &&
+      !socketOptions.rejectUnauthorized
+    ) {
+      socketOptions.rejectUnauthorized = false;
+    }
+
     this.socket = io(url, socketOptions);
   }
 

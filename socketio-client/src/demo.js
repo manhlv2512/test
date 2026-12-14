@@ -4,7 +4,24 @@
 const { EventsClient } = require('./client');
 
 async function main() {
+  const url = process.env.SOCKET_URL || 'http://localhost:4000';
+  const path = process.env.SOCKET_PATH || '/socket.io';
+  console.log('[client] connecting to', url, 'path:', path);
+
   const client = new EventsClient();
+
+  // Log mọi lỗi kết nối chi tiết
+  client.socket.on('connect_error', (err) => {
+    console.error('[client] connect_error:', err.message);
+    console.error('[client] cause:', err.cause?.message || err.description || '(no cause)');
+    console.error('[client] context:', err.context);
+  });
+  client.socket.io.on('error', (err) => {
+    console.error('[client] transport error:', err.message);
+  });
+  client.socket.io.on('reconnect_attempt', (n) => {
+    console.log(`[client] reconnect attempt #${n}`);
+  });
   const id = await client.connect();
   console.log('[client] connected', id);
 

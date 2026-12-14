@@ -6,8 +6,10 @@
   "type": "commonjs",
   "main": "dist/server.js",
   "scripts": {
+    "build": "node build.mjs",
     "curl:emit": "node scripts/curl-emit.mjs",
     "package:offline": "npm run build && node package-release.mjs",
+    "save-image": "node scripts/save-image.mjs",
     "dev": "node --env-file=.env --watch src/index.js",
     "start": "node --env-file=.env src/index.js",
     "start:prod": "node --env-file=.env --enable-source-maps dist/server.js",

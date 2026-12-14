@@ -39,6 +39,7 @@ function loadConfig(env = process.env) {
     eventsFile: path.resolve(
       env.EVENTS_FILE || path.join(process.cwd(), 'data', 'events.json'),
     ),
+    socketPath: env.SOCKET_PATH || '/socket.io',
     corsOrigin: parseCorsOrigin(env.CORS_ORIGINS),
     jsonBodyLimit: env.JSON_BODY_LIMIT || '1mb',
   });
