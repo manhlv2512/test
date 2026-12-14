@@ -295,6 +295,9 @@ CORS_ORIGINS=https://dev.example.com
 AUTH_KEY_PAIRS=[...]
 ```
 
+Tạo secret
+openssl rand -hex 32
+
 Khởi động từng môi trường với Compose project riêng:
 
 ```bash
