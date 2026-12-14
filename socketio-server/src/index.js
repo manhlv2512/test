@@ -3,6 +3,7 @@
 const { SocketServerApplication } = require('./application');
 const { createAuthenticatorFromEnv } = require('./auth/hmacAuth');
 const { loadConfig } = require('./config');
+const { logger } = require('./logger');
 
 async function main() {
   const config = loadConfig();
@@ -12,7 +13,7 @@ async function main() {
     authenticator,
   });
 
-  console.log(`[auth] Đã nạp ${authenticator.credentialCount} key pair`);
+  logger.info({ msg: 'server starting', keyPairs: authenticator.credentialCount });
   await application.start();
 
   let shuttingDown = false;
@@ -21,20 +22,22 @@ async function main() {
       return;
     }
     shuttingDown = true;
-    console.log(`[server] Nhận ${signal}, đang shutdown...`);
+    logger.info({ msg: 'shutdown', signal });
 
     const forceExitTimer = setTimeout(() => {
-      console.error('[server] Shutdown timeout');
+      logger.error({ msg: 'shutdown timeout' });
       process.exit(1);
     }, 10_000);
     forceExitTimer.unref();
 
     try {
       await application.stop();
+      await logger.close();
       clearTimeout(forceExitTimer);
       process.exit(0);
     } catch (err) {
-      console.error('[server] Shutdown thất bại:', err);
+      logger.error({ msg: 'shutdown failed', error: err.message });
+      await logger.close();
       process.exit(1);
     }
   };

@@ -3,7 +3,11 @@ services:
     image: ${NODE_IMAGE:-node:20-alpine}
     pull_policy: ${PULL_POLICY:-if_not_present}
     working_dir: /app
-    command: ["node", "--enable-source-maps", "dist/server.js"]
+    command: >
+      sh -c "mkdir -p /app/logs &&
+        node --enable-source-maps dist/server.js
+        1>> /app/logs/app.log
+        2>> /app/logs/error.log"
     init: true
     restart: unless-stopped
     ports:
@@ -25,9 +29,7 @@ services:
     volumes:
       - ${DIST_DIR:-./dist}:/app/dist:ro
       - ${DATA_DIR:-./data}:/app/data
-    read_only: true
-    tmpfs:
-      - /tmp:size=16m,mode=1777
+      - ${LOG_DIR:-./logs}:/app/logs
     security_opt:
       - no-new-privileges:true
     healthcheck:

@@ -1,6 +1,7 @@
 'use strict';
 
 const { normalizeClientId } = require('../rooms');
+const { logger } = require('../logger');
 
 const MAX_CLIENTS_PER_REQUEST = 1000;
 
@@ -13,15 +14,31 @@ class MessageController {
 
   /** POST /api/messages/emit */
   async emitMessage(req, res, next) {
+    const start = Date.now();
+    const receivedAt = new Date().toISOString();
     try {
       const validation = this.validateRequest(req.body);
       if (!validation.ok) {
+        logger.warn({
+          msg: 'emit rejected',
+          receivedAt,
+          reason: validation.response.error,
+        });
         return res.status(400).json(validation.response);
       }
 
       const result = await this.messageService.emitToClients({
         data: req.body.data,
         clientIds: validation.clientIds,
+      });
+
+      logger.info({
+        msg: 'emit ok',
+        receivedAt,
+        durationMs: Date.now() - start,
+        requestedClients: req.body.clientIds.length,
+        delivered: result.delivered.map((c) => c.clientId),
+        offline: result.offline.map((c) => c.clientId),
       });
 
       return res.status(200).json({
@@ -33,6 +50,12 @@ class MessageController {
         offline: result.offline,
       });
     } catch (err) {
+      logger.error({
+        msg: 'emit error',
+        receivedAt,
+        durationMs: Date.now() - start,
+        error: err.message,
+      });
       return next(err);
     }
   }
