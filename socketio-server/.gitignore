@@ -1,9 +1,0 @@
-node_modules/
-dist/
-release/
-runtime/
-releases/
-.env
-*.log
-logs/*
-!logs/.gitkeep
