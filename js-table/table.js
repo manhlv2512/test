@@ -32,6 +32,11 @@
  *   header           {string|{title,description}}  tiêu đề component
  *   pageSize         {number}  số dòng mỗi trang (mặc định 10)
  *   pageSizeOptions  {number[]} danh sách page size (mặc định [10,20,50,100])
+ *   loadingOverlay   {boolean} bật/tắt overlay loading khi table tự load dữ
+ *                    liệu (search, phân trang, đổi page size, sort, reload).
+ *                    Mặc định false. Đổi lúc runtime: table.loadingOverlay =
+ *                    true. getAllData() luôn hiện loading, không phụ thuộc
+ *                    option này.
  *   sort             {{field,type}} sort khởi tạo; type = "ASC"|"DESC"
  *   columns          {Column[]}      định nghĩa cột (xem bên dưới)
  *   searchFields     {SearchField[]} định nghĩa form tìm kiếm
@@ -447,6 +452,12 @@
 
         this.currentData = [];
         this.loading = false;
+
+        /* Bật/tắt overlay loading khi search / phân trang / sort / reload.
+           Mặc định false (tránh nháy trang với dữ liệu ít). Đổi lúc runtime:
+           table.loadingOverlay = true; Không ảnh hưởng getAllData() — luôn
+           hiện loading. */
+        this.loadingOverlay = options.loadingOverlay === true;
 
         /* DOM references, filled in by _buildSkeleton. */
         this.dom = {};
@@ -1432,17 +1443,26 @@
         });
     };
 
-    /* _setLoading is intentionally a no-op to avoid screen flicker on fast
-       responses. Use Loading.show() / Loading.hide()
-       (or the global shorthand showLoading() / hideLoading()) from your own
-       async handlers instead. */
-    TableRenderer.prototype._setLoading = function (flag) {
-        // Tạm đóng lại do loading hơi nhiều khi search, next trang
-        /* if (flag) {
-            Loading.show();
-        } else {
+    /* Bật/tắt overlay loading. this.loading = overlay do chính table này bật.
+       - Bật: khi option loadingOverlay=true, hoặc force=true (chỉ getAllData
+         truyền, để export luôn hiện loading dù option tắt).
+       - Tắt: tắt nếu this.loading=true, không xét option/force. Nhờ đó đổi
+         option giữa chừng không kẹt overlay, và không tắt nhầm overlay do
+         code ngoài bật bằng showLoading().
+       Không dùng bộ đếm: request treo sẽ làm bộ đếm lệch và kẹt overlay
+       vĩnh viễn; cách này tự phục hồi ở lần load kế tiếp. */
+    TableRenderer.prototype._setLoading = function (flag, force) {
+        if (flag) {
+            if (force || this.loadingOverlay) {
+                this.loading = true;
+                Loading.show();
+            }
+            return;
+        }
+        if (this.loading) {
+            this.loading = false;
             Loading.hide();
-        } */
+        }
     };
 
     /* ------------------------- Body render ------------------------- */
@@ -1865,7 +1885,8 @@
 
         request.page = 1;
         request.pageSize = this.state.total || this.state.pageSize;
-        this._setLoading(true);
+        /* Lấy toàn bộ dữ liệu (export) có thể lâu: luôn hiện loading. */
+        this._setLoading(true, true);
 
         this.searchFunction(request, function (response) {
             response = response || {};

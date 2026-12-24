@@ -1,0 +1,13 @@
+{
+  "name": "docker-tools",
+  "version": "1.0.0",
+  "description": "Công cụ build dùng chung cho các project trong repo (esbuild).",
+  "private": true,
+  "scripts": {
+    "build:json-modal": "./json-modal/build.sh",
+    "build:tablejs": "./js-table/build.sh"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

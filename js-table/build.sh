@@ -8,11 +8,11 @@
 set -e
 cd "$(dirname "$0")"
 
-ESBUILD="../node-shell-api/node_modules/.bin/esbuild"
+ESBUILD="../node_modules/.bin/esbuild"
 
 if [[ ! -x "$ESBUILD" ]]; then
   echo "❌  esbuild not found at $ESBUILD"
-  echo "   Run: cd ../node-shell-api && yarn install"
+  echo "   Run (ở thư mục gốc repo): yarn install"
   exit 1
 fi
 
