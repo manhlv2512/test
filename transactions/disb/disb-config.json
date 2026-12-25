@@ -286,5 +286,6 @@
     "onRowClick": "onRowClick",
     "onDataLoaded": "onDataLoaded",
     "onSearchChanged": "onSearchChanged"
-  }
+  },
+  "loadingOverlay": true
 }

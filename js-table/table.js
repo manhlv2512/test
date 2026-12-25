@@ -15,6 +15,8 @@
  *   window.Loading         - full-page loading overlay (show/hide)
  *   window.showLoading()   - shorthand for Loading.show()
  *   window.hideLoading()   - shorthand for Loading.hide()
+ *   window.showLoadingSmooth(delayMs) / hideLoadingSmooth()
+ *                          - bản mượt (delay + fade + giữ tối thiểu), gọi độc lập
  *
  * =====================================================================
  * QUICK START
@@ -525,6 +527,7 @@
 
         this.container.appendChild(tableWrap);
 
+        this.dom.tableWrap = tableWrap;
         this.dom.thead = thead;
         this.dom.tbody = tbody;
 
@@ -1418,11 +1421,25 @@
             throw new Error("TableRenderer: searchFunction is required.");
         }
 
-        this._setLoading(true);
+        this._loadSeq = (this._loadSeq || 0) + 1;
+        var seq = this._loadSeq;
+        var wrap = this.dom.tableWrap;
+        /* Giữ nguyên chiều cao bảng trong lúc load để layout không nhảy. */
+        if (wrap) {
+            if (!this._pendingLoads) {
+                wrap.style.minHeight = wrap.offsetHeight + "px";
+            }
+        }
+        this._showTableLoading();
+        this._pendingLoads = (this._pendingLoads || 0) + 1;
         var request = this._buildRequest();
 
         this.searchFunction(request, function (response) {
-            self._setLoading(false);
+            self._pendingLoads = Math.max(0, (self._pendingLoads || 1) - 1);
+            /* Bỏ qua response cũ khi đã có request mới hơn. */
+            if (seq !== self._loadSeq) {
+                return;
+            }
             response = response || {};
 
             self.state.total = typeof response.total === "number" ? response.total : 0;
@@ -1436,11 +1453,85 @@
             self._renderBody();
             self._renderStatistic();
             self._renderPagination();
+            if (wrap) {
+                wrap.style.minHeight = "";
+            }
+            self._hideTableLoading();
 
             if (isFunction(self.onDataLoaded)) {
                 self.onDataLoaded(response);
             }
         });
+    };
+
+    /* Loading cục bộ trong khung bảng (không phủ toàn trang).
+       - Hiện NGAY một thanh tiến trình mảnh ở mép trên bảng (tr-busy), có
+         fade in/out; dữ liệu cũ giữ nguyên, không mờ, nên không giật.
+       - Giữ thanh tối thiểu TABLE_LOADING_MIN để luôn thấy rõ là đang load,
+         kể cả khi API trả về rất nhanh (không bị chớp rồi tắt).
+       - Nếu request chậm hơn TABLE_LOADING_SLOW thì làm mờ bảng + spinner
+         giữa bảng (tr-is-loading).
+       Chỉ hoạt động khi loadingOverlay = true. */
+    var TABLE_LOADING_MIN = 500;
+    var TABLE_LOADING_SLOW = 800;
+
+    function addClass(el, name) {
+        if ((" " + el.className + " ").indexOf(" " + name + " ") === -1) {
+            el.className += " " + name;
+        }
+    }
+
+    function removeClass(el, name) {
+        el.className = (" " + el.className + " ")
+            .replace(" " + name + " ", " ")
+            .replace(/^\s+|\s+$/g, "");
+    }
+
+    TableRenderer.prototype._showTableLoading = function () {
+        var self = this;
+        var wrap = this.dom.tableWrap;
+        if (!wrap || !this.loadingOverlay) {
+            return;
+        }
+        if (this._loadingMinTimer) {
+            global.clearTimeout(this._loadingMinTimer);
+            this._loadingMinTimer = null;
+        }
+        if (this._loadingSlowTimer) {
+            global.clearTimeout(this._loadingSlowTimer);
+        }
+        if (!this._loadingShown) {
+            this._loadingShown = new Date().getTime();
+            addClass(wrap, "tr-busy");
+        }
+        this._loadingSlowTimer = global.setTimeout(function () {
+            self._loadingSlowTimer = null;
+            addClass(wrap, "tr-is-loading");
+        }, TABLE_LOADING_SLOW);
+    };
+
+    TableRenderer.prototype._hideTableLoading = function () {
+        var self = this;
+        var wrap = this.dom.tableWrap;
+        if (this._loadingSlowTimer) {
+            global.clearTimeout(this._loadingSlowTimer);
+            this._loadingSlowTimer = null;
+        }
+        if (!wrap || !this._loadingShown) {
+            return;
+        }
+        removeClass(wrap, "tr-is-loading");
+        var wait = TABLE_LOADING_MIN - (new Date().getTime() - this._loadingShown);
+        function remove() {
+            self._loadingMinTimer = null;
+            self._loadingShown = 0;
+            removeClass(wrap, "tr-busy");
+        }
+        if (wait > 0) {
+            this._loadingMinTimer = global.setTimeout(remove, wait);
+        } else {
+            remove();
+        }
     };
 
     /* Bật/tắt overlay loading. this.loading = overlay do chính table này bật.
@@ -1451,17 +1542,20 @@
          code ngoài bật bằng showLoading().
        Không dùng bộ đếm: request treo sẽ làm bộ đếm lệch và kẹt overlay
        vĩnh viễn; cách này tự phục hồi ở lần load kế tiếp. */
+    /* Chỉ hiện overlay nếu request kéo dài quá ngưỡng này (ms). */
+    var LOADING_DELAY = 300;
+
     TableRenderer.prototype._setLoading = function (flag, force) {
         if (flag) {
             if (force || this.loadingOverlay) {
                 this.loading = true;
-                Loading.show();
+                Loading.showSmooth(LOADING_DELAY);
             }
             return;
         }
         if (this.loading) {
             this.loading = false;
-            Loading.hide();
+            Loading.hideSmooth();
         }
     };
 
@@ -2112,12 +2206,16 @@
      * ---------------------------------------------------------------- */
     var Loading = (function () {
         var overlay = null;
+        var showTimer = null;
+        var hideTimer = null;
+        var shownAt = 0;
+        var MIN_VISIBLE = 400; /* đã hiện thì giữ tối thiểu, tránh chớp */
+        var FADE = 150;
 
         function getOverlay() {
             if (overlay && overlay.parentNode) {
                 return overlay;
             }
-
             overlay = document.createElement("div");
             overlay.id = "tr-global-loading";
             overlay.style.cssText = [
@@ -2126,32 +2224,102 @@
                 "background:rgba(255,255,255,0.72)",
                 "z-index:19999",
                 "display:none",
+                "opacity:0",
+                "transition:opacity " + FADE + "ms ease",
                 "align-items:center",
                 "justify-content:center",
                 "flex-direction:column"
             ].join(";");
-
             var spinner = document.createElement("div");
             spinner.className = "tr-spinner";
-
             var text = document.createElement("div");
             text.className = "tr-loading-text";
             text.appendChild(document.createTextNode("Loading..."));
-
             overlay.appendChild(spinner);
             overlay.appendChild(text);
             document.body.appendChild(overlay);
             return overlay;
         }
 
+        function clearTimers() {
+            if (showTimer) { global.clearTimeout(showTimer); showTimer = null; }
+            if (hideTimer) { global.clearTimeout(hideTimer); hideTimer = null; }
+        }
+
+        function reallyShow() {
+            showTimer = null;
+            var el = getOverlay();
+            el.style.display = "flex";
+            shownAt = new Date().getTime();
+            void el.offsetWidth; /* ép reflow để transition opacity chạy */
+            el.style.opacity = "1";
+        }
+
+        function reallyHide() {
+            hideTimer = null;
+            if (!overlay) { return; }
+            overlay.style.opacity = "0";
+            hideTimer = global.setTimeout(function () {
+                hideTimer = null;
+                if (overlay) { overlay.style.display = "none"; }
+            }, FADE);
+        }
+
+        function fadeOn(on) {
+            getOverlay().style.transition = on ? "opacity " + FADE + "ms ease" : "none";
+        }
+
         return {
+            /* show() / hide(): bật/tắt TỨC THÌ, giữ đúng hành vi gốc (không
+               fade, không delay, không giữ tối thiểu). Dùng cho showLoading()
+               / hideLoading() và mọi nơi gọi chủ động. */
             show: function () {
-                getOverlay().style.display = "flex";
+                clearTimers();
+                fadeOn(false);
+                var el = getOverlay();
+                el.style.display = "flex";
+                el.style.opacity = "1";
                 return Loading;
             },
             hide: function () {
+                clearTimers();
                 if (overlay) {
                     overlay.style.display = "none";
+                    overlay.style.opacity = "0";
+                }
+                return Loading;
+            },
+
+            /* showSmooth(delay) / hideSmooth(): bản mượt, độc lập với table.
+               - delay (ms): chỉ hiện nếu chưa hideSmooth() trong khoảng đó
+                 (tác vụ nhanh sẽ không nháy overlay). Mặc định 0.
+               - Fade in/out 150ms; đã hiện thì giữ tối thiểu 400ms. */
+            showSmooth: function (delay) {
+                clearTimers();
+                fadeOn(true);
+                if (delay > 0) {
+                    showTimer = global.setTimeout(reallyShow, delay);
+                } else {
+                    reallyShow();
+                }
+                return Loading;
+            },
+            hideSmooth: function () {
+                if (showTimer) {
+                    global.clearTimeout(showTimer);
+                    showTimer = null;
+                    return Loading;
+                }
+                if (hideTimer) { global.clearTimeout(hideTimer); hideTimer = null; }
+                if (!overlay || overlay.style.display === "none") {
+                    return Loading;
+                }
+                fadeOn(true);
+                var wait = MIN_VISIBLE - (new Date().getTime() - shownAt);
+                if (wait > 0) {
+                    hideTimer = global.setTimeout(reallyHide, wait);
+                } else {
+                    reallyHide();
                 }
                 return Loading;
             }
@@ -2165,4 +2333,7 @@
     /* Shorthand globals — same pattern as Toast convenience calls. */
     global.showLoading = function () { Loading.show(); };
     global.hideLoading = function () { Loading.hide(); };
+    /* Bản mượt, gọi độc lập: showLoadingSmooth(delayMs) / hideLoadingSmooth(). */
+    global.showLoadingSmooth = function (delay) { Loading.showSmooth(delay); };
+    global.hideLoadingSmooth = function () { Loading.hideSmooth(); };
 })(this);

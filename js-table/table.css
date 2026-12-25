@@ -1083,6 +1083,64 @@
     background: var(--badge-warning-bg);
 }
 
+/* Loading cục bộ trong khung bảng.
+   .tr-busy      : thanh tiến trình mảnh ở mép trên, hiện ngay, fade in/out.
+   .tr-is-loading: request chậm -> mờ bảng + spinner giữa bảng. */
+.tr-table-wrap:before {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 2;
+    width: 40%;
+    height: 3px;
+    background: var(--purple-color);
+    border-radius: 0 2px 2px 0;
+    content: "";
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+}
+
+.tr-table-wrap.tr-busy:before {
+    opacity: 1;
+    -webkit-animation: tr-bar 1s ease-in-out infinite;
+    animation: tr-bar 1s ease-in-out infinite;
+}
+
+@-webkit-keyframes tr-bar {
+    0% { -webkit-transform: translateX(-100%); }
+    100% { -webkit-transform: translateX(250%); }
+}
+
+@keyframes tr-bar {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(250%); }
+}
+
+.tr-table-wrap .tr-table {
+    transition: opacity 0.25s ease;
+}
+
+.tr-table-wrap.tr-is-loading .tr-table {
+    opacity: 0.55;
+    pointer-events: none;
+}
+
+.tr-table-wrap.tr-is-loading:after {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 28px;
+    height: 28px;
+    margin: -14px 0 0 -14px;
+    border: 3px solid #d9dee3;
+    border-top-color: var(--purple-color);
+    border-radius: 50%;
+    content: "";
+    -webkit-animation: tr-spin 0.8s linear infinite;
+    animation: tr-spin 0.8s linear infinite;
+}
+
 /* ------------- Spinner (dùng bởi Loading toàn trang) ------------- */
 
 .tr-spinner {
