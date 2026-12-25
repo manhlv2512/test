@@ -119,6 +119,23 @@
       ]
     },
     {
+      "name": "process",
+      "label": "Process",
+      "type": "select",
+      "width": 200,
+      "placeholder": "Select process",
+      "optionsProvider": "loadProcesses"
+    },
+    {
+      "name": "role",
+      "label": "Role",
+      "type": "select",
+      "width": 200,
+      "placeholder": "Select process first",
+      "dependsOn": "process",
+      "optionsProvider": "loadRolesByProcess"
+    },
+    {
       "name": "createdDate",
       "label": "Created Date",
       "type": "daterange",

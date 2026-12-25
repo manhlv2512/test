@@ -106,6 +106,17 @@
  *   optionsProvider {string}  tên function trong runtime.optionsProviders;
  *               function(field, setOptions) — trả về array (sync) HOẶC gọi
  *               setOptions(array) sau khi fetch xong (async).
+ *   dependsOn   {string|string[]}  field này phụ thuộc field khác (cascading).
+ *               Khi field cha đổi: xoá lựa chọn của field con, gọi lại
+ *               optionsProvider với context.values = { <cha>: giá trị }.
+ *               Field con bị disable tới khi field cha có giá trị.
+ *               optionsProvider có chữ ký đầy đủ:
+ *               function(field, setOptions, context) — context =
+ *               { values: {cha: giá trị}, filters: {...}, table }; trả về
+ *               array (sync), Promise (vd $.ajax / fetch), hoặc gọi
+ *               setOptions(array) (async).
+ *   dependsOnRequired {boolean} mặc định true. false = vẫn nạp options dù
+ *               field cha đang trống.
  *   valueFormatter  {string}  tên function trong runtime.handlers;
  *               function(value, field) — format giá trị trước khi đưa vào
  *               request.filters (vd multi-select -> chuỗi).
@@ -493,6 +504,7 @@
         this.dom.searchForm = searchForm;
         this._initSelect2();
         this._initDatepickers();
+        this._bindDependentFields();
         this._loadFieldOptions();
 
         /* Top toolbar: statistic on the left, action buttons on the right. */
@@ -1135,7 +1147,13 @@
         var i;
         for (i = 0; i < this.searchFields.length; i++) {
             (function (field) {
-                if (!isFunction(field._optionsProvider)) {
+                var provider = self._getFieldProvider(field);
+                if (!provider) {
+                    return;
+                }
+                /* Field phụ thuộc field khác: nạp theo giá trị field cha. */
+                if (self._getDependsOn(field).length) {
+                    self._refreshDependentField(field);
                     return;
                 }
                 var applied = false;
@@ -1143,12 +1161,225 @@
                     applied = true;
                     self.setFieldOptions(field.name, opts);
                 };
-                var result = field._optionsProvider(field, setter);
+                var result = provider(field, setter, self._providerContext(field));
                 /* Support a synchronous array return value. */
                 if (!applied && isArray(result)) {
                     self.setFieldOptions(field.name, result);
+                } else if (!applied && result && isFunction(result.then)) {
+                    result.then(setter, function () { setter([]); });
                 }
             })(this.searchFields[i]);
+        }
+    };
+
+    /* ---------------- Dependent (cascading) select fields ----------------
+       searchField.dependsOn = "process" | ["process", ...]
+       Khi field cha đổi: xoá lựa chọn của field con, gọi lại optionsProvider
+       của field con với context.values = { process: <giá trị> }. */
+
+    TableRenderer.prototype._getFieldProvider = function (field) {
+        if (isFunction(field._optionsProvider)) {
+            return field._optionsProvider;
+        }
+        return isFunction(field.optionsProvider) ? field.optionsProvider : null;
+    };
+
+    TableRenderer.prototype._getDependsOn = function (field) {
+        var d = field.dependsOn;
+        if (!d) {
+            return [];
+        }
+        return isArray(d) ? d : [d];
+    };
+
+    /* Giá trị thô (chưa format) của 1 field: string hoặc array (multiple). */
+    TableRenderer.prototype._getRawFieldValue = function (name) {
+        if (!this.dom.searchForm) {
+            return "";
+        }
+        var el = this.dom.searchForm.querySelector("[data-field='" + name + "']");
+        if (!el) {
+            return "";
+        }
+        if (el._trMultiple) {
+            var selected = [];
+            var o;
+            for (o = 0; o < el.options.length; o++) {
+                if (el.options[o].selected && el.options[o].value !== "") {
+                    selected.push(el.options[o].value);
+                }
+            }
+            return selected;
+        }
+        return el.value === null || typeof el.value === "undefined" ? "" : el.value;
+    };
+
+    function hasValue(v) {
+        return isArray(v) ? v.length > 0 : (v !== null && typeof v !== "undefined" && String(v) !== "");
+    }
+
+    TableRenderer.prototype._providerContext = function (field) {
+        var parents = this._getDependsOn(field);
+        var values = {};
+        var i;
+        for (i = 0; i < parents.length; i++) {
+            values[parents[i]] = this._getRawFieldValue(parents[i]);
+        }
+        return { values: values, filters: this._collectFilters(), table: this };
+    };
+
+    /* Nạp lại options cho 1 field phụ thuộc.
+       desired: giá trị muốn chọn lại sau khi nạp xong (dùng ở setSearchModel). */
+    TableRenderer.prototype._refreshDependentField = function (field, desired, desiredMap) {
+        var self = this;
+        var el = this.dom.searchForm && this.dom.searchForm.querySelector(
+            "select.tr-select2[data-field='" + field.name + "']"
+        );
+        if (!el) {
+            return;
+        }
+        this._optSeq = this._optSeq || {};
+        var seq = (this._optSeq[field.name] = (this._optSeq[field.name] || 0) + 1);
+        var parents = this._getDependsOn(field);
+        var ready = true;
+        var i;
+        for (i = 0; i < parents.length; i++) {
+            if (!hasValue(this._getRawFieldValue(parents[i]))) {
+                ready = false;
+            }
+        }
+        var required = field.dependsOnRequired !== false;
+
+        /* Xoá lựa chọn cũ (không còn hợp lệ với field cha mới). */
+        this._setFieldValue(el, "");
+
+        function finish(opts) {
+            if (seq !== self._optSeq[field.name]) {
+                return; /* response cũ, đã có lần nạp mới hơn */
+            }
+            self.setFieldOptions(field.name, isArray(opts) ? opts : []);
+            if (hasValue(desired)) {
+                if (el._trMultiple && typeof desired === "string") {
+                    desired = field.joinWith !== undefined
+                        ? desired.split(field.joinWith === true ? "," : field.joinWith)
+                        : [desired];
+                }
+                self._setFieldValue(el, desired);
+                self._syncSelect2(el);
+            }
+            el.disabled = false;
+            self._syncSelect2(el);
+            self._refreshDependents(field.name, desiredMap);
+        }
+
+        if (!ready && required) {
+            this.setFieldOptions(field.name, []);
+            el.disabled = true;
+            this._syncSelect2(el);
+            this._refreshDependents(field.name, desiredMap);
+            return;
+        }
+
+        var provider = this._getFieldProvider(field);
+        if (!provider) {
+            return;
+        }
+        /* Danh sách đã được làm rỗng nên chưa thể chọn nhầm: không cần disable
+           trong lúc đang nạp (tránh nháy xám/sáng). */
+        this.setFieldOptions(field.name, []);
+
+        var applied = false;
+        var setter = function (opts) {
+            if (applied) { return; }
+            applied = true;
+            finish(opts);
+        };
+        var result;
+        try {
+            result = provider(field, setter, this._providerContext(field));
+        } catch (e) {
+            if (global.console && global.console.error) {
+                global.console.error("TableRenderer: optionsProvider error", e);
+            }
+            setter([]);
+            return;
+        }
+        if (!applied && isArray(result)) {
+            setter(result);
+        } else if (!applied && result && isFunction(result.then)) {
+            result.then(setter, function () { setter([]); });
+        }
+    };
+
+    /* Field cha đổi => nạp lại tất cả field con trực tiếp. */
+    TableRenderer.prototype._refreshDependents = function (parentName, desiredMap) {
+        var i;
+        for (i = 0; i < this.searchFields.length; i++) {
+            var f = this.searchFields[i];
+            if (this._getDependsOn(f).indexOf(parentName) !== -1) {
+                this._refreshDependentField(
+                    f,
+                    desiredMap ? desiredMap[f.name] : undefined,
+                    desiredMap
+                );
+            }
+        }
+    };
+
+    /* Làm mới các field phụ thuộc "gốc" (cha không phụ thuộc field khác);
+       các field con sâu hơn được cascade tự động. */
+    TableRenderer.prototype._refreshAllDependents = function (desiredMap) {
+        var i;
+        for (i = 0; i < this.searchFields.length; i++) {
+            var f = this.searchFields[i];
+            var parents = this._getDependsOn(f);
+            if (!parents.length) {
+                continue;
+            }
+            var root = true;
+            var p;
+            for (p = 0; p < parents.length; p++) {
+                var pf = this._getSearchFieldConfig(parents[p]);
+                if (pf && this._getDependsOn(pf).length) {
+                    root = false;
+                }
+            }
+            if (root) {
+                this._refreshDependentField(
+                    f,
+                    desiredMap ? desiredMap[f.name] : undefined,
+                    desiredMap
+                );
+            }
+        }
+    };
+
+    /* Lắng nghe thay đổi của field cha. */
+    TableRenderer.prototype._bindDependentFields = function () {
+        var self = this;
+        var bound = {};
+        var i;
+        for (i = 0; i < this.searchFields.length; i++) {
+            var parents = this._getDependsOn(this.searchFields[i]);
+            var p;
+            for (p = 0; p < parents.length; p++) {
+                if (bound[parents[p]]) {
+                    continue;
+                }
+                bound[parents[p]] = true;
+                (function (name) {
+                    var el = self.dom.searchForm.querySelector("[data-field='" + name + "']");
+                    if (!el) {
+                        return;
+                    }
+                    var handler = function () { self._refreshDependents(name); };
+                    if (global.jQuery && isFunction(global.jQuery.fn.on)) {
+                        global.jQuery(el).on("change", handler);
+                    } else {
+                        on(el, "change", handler);
+                    }
+                })(parents[p]);
+            }
         }
     };
 
@@ -1907,6 +2138,7 @@
                 this._syncSelect2(inputs[i]);
             }
             this._refreshAllDatepickerRanges();
+            this._refreshAllDependents();
         }
         this.state.filters = {};
         this.state.page = 1;
@@ -2028,6 +2260,7 @@
                     this._syncSelect2(inputs[i]);
                 }
                 this._refreshAllDatepickerRanges();
+                this._refreshAllDependents(this.state.filters);
             }
         }
         this._renderHeader();

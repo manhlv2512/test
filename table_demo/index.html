@@ -321,6 +321,32 @@
                 searchFunction: function (request, callback) {
                     BackendAPI.search(request, callback);
                 },
+                optionsProviders: {
+                    /* Giả lập API: danh sách quy trình. */
+                    loadProcesses: function (field, setOptions) {
+                        setTimeout(function () {
+                            setOptions([
+                                { value: "LEAVE", label: "Leave request" },
+                                { value: "PURCHASE", label: "Purchase order" },
+                                { value: "CONTRACT", label: "Contract approval" }
+                            ]);
+                        }, 300);
+                    },
+                    /* Giả lập API: role thuộc quy trình đã chọn (context.values.process). */
+                    loadRolesByProcess: function (field, setOptions, context) {
+                        var processId = context.values.process;
+                        var ROLES = {
+                            LEAVE: ["Employee", "Manager", "HR"],
+                            PURCHASE: ["Requester", "Manager", "Finance", "Director"],
+                            CONTRACT: ["Legal", "Finance", "Director"]
+                        };
+                        setTimeout(function () {
+                            setOptions((ROLES[processId] || []).map(function (r) {
+                                return { value: r, label: r };
+                            }));
+                        }, 400);
+                    }
+                },
                 renderers: {
                     currency: function (value) {
                         return "$" + Number(value).toLocaleString();
