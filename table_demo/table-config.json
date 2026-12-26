@@ -176,5 +176,6 @@
     "onDataLoaded": "onDataLoaded",
     "onSearchChanged": "onSearchChanged"
   },
-  "loadingOverlay": true
+  "loading": { "progressBar": true, "delay": 300 },
+  "exportTimeout": 60000
 }

@@ -198,7 +198,7 @@
                         pageSize: request.pageSize,
                         data: pageData
                     });
-                }, 500);
+                }, 200);
             }
         };
 
@@ -361,7 +361,8 @@
                         openTransactionDetail(row);
                     },
                     viewDocumentDetail: function (row, index) {
-                        showLoading();
+                        /* API thường nhanh: chỉ hiện overlay nếu quá 300ms. */
+                        showLoading(300);
                         /* Ví dụ gọi service bất đồng bộ trước khi mở detail */
                         setTimeout(function () {
                             hideLoading();
@@ -384,10 +385,15 @@
                     },
                     exportExcel: function (tableInstance, menuItem) {
                         menuItem.disabled = true;
-                        showLoading();
-                        tableInstance.getAllData(function (data) {
-                            hideLoading();
+                        /* getAllData tự bật overlay và chỉ tắt sau khi callback
+                           xong (chờ nếu callback trả về Promise). */
+                        tableInstance.getAllData(function (data, response, error) {
                             menuItem.disabled = false;
+                            if (error) {
+                                log("Export failed: " + (error.message || error));
+                                Toast.error("Không lấy được dữ liệu để export.", "Export failed");
+                                return;
+                            }
                             exportExcel(data);
                             Toast.success(
                                 data.length + " rows are ready to export.",

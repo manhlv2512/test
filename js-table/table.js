@@ -13,10 +13,10 @@
  *   window.TableRenderer   - component constructor + static helpers
  *   window.Toast           - toast notifier (success/error/info/warning)
  *   window.Loading         - full-page loading overlay (show/hide)
- *   window.showLoading()   - shorthand for Loading.show()
+ *   window.showLoading(delay?) - shorthand for Loading.show(delay?)
+ *                            không tham số = hiện ngay; delay (ms) = chỉ hiện
+ *                            nếu hideLoading() chưa được gọi sau delay ms
  *   window.hideLoading()   - shorthand for Loading.hide()
- *   window.showLoadingSmooth(delayMs) / hideLoadingSmooth()
- *                          - bản mượt (delay + fade + giữ tối thiểu), gọi độc lập
  *
  * =====================================================================
  * QUICK START
@@ -34,11 +34,22 @@
  *   header           {string|{title,description}}  tiêu đề component
  *   pageSize         {number}  số dòng mỗi trang (mặc định 10)
  *   pageSizeOptions  {number[]} danh sách page size (mặc định [10,20,50,100])
- *   loadingOverlay   {boolean} bật/tắt overlay loading khi table tự load dữ
- *                    liệu (search, phân trang, đổi page size, sort, reload).
- *                    Mặc định false. Đổi lúc runtime: table.loadingOverlay =
- *                    true. getAllData() luôn hiện loading, không phụ thuộc
- *                    option này.
+ *   loading          {object} loading khi table tự load (search, phân trang,
+ *                    đổi page size, sort, reload):
+ *                    {
+ *                      progressBar: true | false,  // mặc định true
+ *                      delay:       <ms>           // mặc định 0
+ *                    }
+ *                    - progressBar: bật/tắt thanh tiến trình ở mép trên bảng.
+ *                      false thì bỏ qua delay, không hiện loading nào.
+ *                    - delay: chỉ hiện thanh nếu API chưa trả về sau chừng đó
+ *                      (vd 300); API nhanh hơn thì không hiện gì. 0 = hiện ngay.
+ *                    Request chậm thì mờ bảng + spinner trong bảng.
+ *                    Table KHÔNG dùng overlay toàn trang (Loading) khi load.
+ *                    Đổi lúc runtime: table.loadingConfig.delay = 300.
+ *                    getAllData() (export) vẫn hiện overlay toàn trang.
+ *   exportTimeout    {number} ms tối đa chờ getAllData(); quá hạn thì callback
+ *                    nhận error, overlay tắt. 0 (mặc định) = không giới hạn.
  *   sort             {{field,type}} sort khởi tạo; type = "ASC"|"DESC"
  *   columns          {Column[]}      định nghĩa cột (xem bên dưới)
  *   searchFields     {SearchField[]} định nghĩa form tìm kiếm
@@ -156,6 +167,8 @@
  *   }
  *   callback(response) với response:
  *   { total:number, page:number, pageSize:number, data:Array }
+ *   Khi lỗi: callback(null, error) hoặc callback({ error: ... }). Luôn gọi
+ *   callback kể cả khi lỗi để table tắt loading.
  *
  * =====================================================================
  * PUBLIC METHODS
@@ -168,7 +181,9 @@
  *   setSort({field,type})
  *   getSearchModel()         trả về request hiện tại
  *   setSearchModel(model)    gán state + đồng bộ form
- *   getAllData(callback)     lấy toàn bộ dữ liệu theo filter/sort hiện tại
+ *   getAllData(callback)     lấy toàn bộ dữ liệu theo filter/sort đã search.
+ *                            callback(data, response, error); overlay tắt sau
+ *                            khi callback xong (chờ nếu callback trả Promise)
  *   setFieldOptions(name, options)  cập nhật options của 1 select field
  *
  * =====================================================================
@@ -466,11 +481,19 @@
         this.currentData = [];
         this.loading = false;
 
-        /* Bật/tắt overlay loading khi search / phân trang / sort / reload.
-           Mặc định false (tránh nháy trang với dữ liệu ít). Đổi lúc runtime:
-           table.loadingOverlay = true; Không ảnh hưởng getAllData() — luôn
-           hiện loading. */
-        this.loadingOverlay = options.loadingOverlay === true;
+        /* Cấu hình loading khi search / phân trang / sort / reload.
+           options.loading = { progressBar: true|false, delay: ms }. */
+        var loadingOpt = options.loading || {};
+        this.loadingConfig = {
+            progressBar: loadingOpt.progressBar !== false,
+            delay: Number(loadingOpt.delay || 0)
+        };
+
+        /* Thời gian tối đa (ms) chờ getAllData() trả về; 0 = không giới hạn.
+           Quá hạn thì gọi callback với error để tắt overlay, mở lại nút. */
+        this.exportTimeout = Number(options.exportTimeout) > 0
+            ? Number(options.exportTimeout)
+            : 0;
 
         /* DOM references, filled in by _buildSkeleton. */
         this.dom = {};
@@ -1695,14 +1718,14 @@
         });
     };
 
-    /* Loading cục bộ trong khung bảng (không phủ toàn trang).
-       - Hiện NGAY một thanh tiến trình mảnh ở mép trên bảng (tr-busy), có
-         fade in/out; dữ liệu cũ giữ nguyên, không mờ, nên không giật.
-       - Giữ thanh tối thiểu TABLE_LOADING_MIN để luôn thấy rõ là đang load,
-         kể cả khi API trả về rất nhanh (không bị chớp rồi tắt).
-       - Nếu request chậm hơn TABLE_LOADING_SLOW thì làm mờ bảng + spinner
-         giữa bảng (tr-is-loading).
-       Chỉ hoạt động khi loadingOverlay = true. */
+    /* Loading khi table tự load dữ liệu (options.loading):
+       1) progressBar = false  -> không hiện gì, không xét delay.
+       2) progressBar = true   -> chờ `delay` ms; nếu API vẫn chưa trả về thì
+          hiện thanh tiến trình ở mép trên bảng. API nhanh hơn delay thì huỷ
+          timer, không hiện gì. Table gọi API ngay, không chờ loading.
+       Đã hiện thì giữ tối thiểu TABLE_LOADING_MIN để không chớp; request chậm
+       hơn TABLE_LOADING_SLOW (tính từ lúc thanh hiện) thì mờ bảng + spinner.
+       Không dùng overlay toàn trang. */
     var TABLE_LOADING_MIN = 500;
     var TABLE_LOADING_SLOW = 800;
 
@@ -1721,29 +1744,53 @@
     TableRenderer.prototype._showTableLoading = function () {
         var self = this;
         var wrap = this.dom.tableWrap;
-        if (!wrap || !this.loadingOverlay) {
+        var config = this.loadingConfig;
+        if (!wrap || !config.progressBar) {
             return;
         }
+        /* delay <= 0 hoặc không hợp lệ (NaN) => hiện ngay. */
+        var delay = config.delay;
+
         if (this._loadingMinTimer) {
             global.clearTimeout(this._loadingMinTimer);
             this._loadingMinTimer = null;
         }
         if (this._loadingSlowTimer) {
             global.clearTimeout(this._loadingSlowTimer);
+            this._loadingSlowTimer = null;
         }
-        if (!this._loadingShown) {
-            this._loadingShown = new Date().getTime();
-            addClass(wrap, "tr-busy");
+        if (this._loadingStartTimer) {
+            global.clearTimeout(this._loadingStartTimer);
+            this._loadingStartTimer = null;
         }
-        this._loadingSlowTimer = global.setTimeout(function () {
-            self._loadingSlowTimer = null;
-            addClass(wrap, "tr-is-loading");
-        }, TABLE_LOADING_SLOW);
+
+        function start() {
+            self._loadingStartTimer = null;
+            if (!self._loadingShown) {
+                self._loadingShown = new Date().getTime();
+                addClass(wrap, "tr-busy");
+            }
+            self._loadingSlowTimer = global.setTimeout(function () {
+                self._loadingSlowTimer = null;
+                addClass(wrap, "tr-is-loading");
+            }, TABLE_LOADING_SLOW);
+        }
+
+        /* Thanh đang hiện (load liên tiếp) thì giữ luôn, không chờ delay lại. */
+        if (this._loadingShown || !(delay > 0)) {
+            start();
+        } else {
+            this._loadingStartTimer = global.setTimeout(start, delay);
+        }
     };
 
     TableRenderer.prototype._hideTableLoading = function () {
         var self = this;
         var wrap = this.dom.tableWrap;
+        if (this._loadingStartTimer) {
+            global.clearTimeout(this._loadingStartTimer);
+            this._loadingStartTimer = null;
+        }
         if (this._loadingSlowTimer) {
             global.clearTimeout(this._loadingSlowTimer);
             this._loadingSlowTimer = null;
@@ -1765,28 +1812,18 @@
         }
     };
 
-    /* Bật/tắt overlay loading. this.loading = overlay do chính table này bật.
-       - Bật: khi option loadingOverlay=true, hoặc force=true (chỉ getAllData
-         truyền, để export luôn hiện loading dù option tắt).
-       - Tắt: tắt nếu this.loading=true, không xét option/force. Nhờ đó đổi
-         option giữa chừng không kẹt overlay, và không tắt nhầm overlay do
-         code ngoài bật bằng showLoading().
-       Không dùng bộ đếm: request treo sẽ làm bộ đếm lệch và kẹt overlay
-       vĩnh viễn; cách này tự phục hồi ở lần load kế tiếp. */
-    /* Chỉ hiện overlay nếu request kéo dài quá ngưỡng này (ms). */
-    var LOADING_DELAY = 300;
-
-    TableRenderer.prototype._setLoading = function (flag, force) {
+    /* Overlay loading cho getAllData() (export): bật NGAY, không phụ thuộc
+       option. this.loading = overlay do chính table này bật, nên khi tắt
+       không tắt nhầm overlay do code ngoài bật bằng showLoading(). */
+    TableRenderer.prototype._setLoading = function (flag) {
         if (flag) {
-            if (force || this.loadingOverlay) {
-                this.loading = true;
-                Loading.showSmooth(LOADING_DELAY);
-            }
+            this.loading = true;
+            Loading.show();
             return;
         }
         if (this.loading) {
             this.loading = false;
-            Loading.hideSmooth();
+            Loading.hide();
         }
     };
 
@@ -2201,26 +2238,80 @@
     };
 
     /* Load every row using the current filters and sort without changing table state. */
+    /* Lấy toàn bộ dữ liệu theo filter/sort đã search (export).
+       - Overlay toàn trang hiện NGAY và chỉ tắt SAU KHI callback chạy xong.
+         Nếu callback trả về Promise (exporter bất đồng bộ) thì chờ Promise
+         xong mới tắt.
+       - callback(data, response, error): lỗi thì data = [] và error có giá trị.
+         Lỗi gồm: searchFunction gọi callback(null, err) / callback({error}),
+         searchFunction ném exception, hoặc quá thời gian options.exportTimeout.
+       - Mỗi lần gọi chỉ chạy callback đúng 1 lần (response về muộn sau
+         timeout bị bỏ qua). */
     TableRenderer.prototype.getAllData = function (callback) {
         var self = this;
         var request = this._buildRequest();
-
         if (!isFunction(this.searchFunction)) {
             throw new Error("TableRenderer: searchFunction is required.");
         }
-
         request.page = 1;
         request.pageSize = this.state.total || this.state.pageSize;
-        /* Lấy toàn bộ dữ liệu (export) có thể lâu: luôn hiện loading. */
-        this._setLoading(true, true);
 
-        this.searchFunction(request, function (response) {
-            response = response || {};
-            self._setLoading(false);
-            if (isFunction(callback)) {
-                callback(isArray(response.data) ? response.data : [], response);
+        var done = false;
+        var timer = null;
+
+        function finish(data, response, error) {
+            if (done) {
+                return;
             }
-        });
+            done = true;
+            if (timer) {
+                global.clearTimeout(timer);
+                timer = null;
+            }
+            var result;
+            try {
+                if (isFunction(callback)) {
+                    result = callback(data, response, error);
+                }
+            } catch (e) {
+                self._setLoading(false);
+                throw e;
+            }
+            if (result && isFunction(result.then)) {
+                var hide = function () { self._setLoading(false); };
+                result.then(hide, hide);
+            } else {
+                self._setLoading(false);
+            }
+        }
+
+        this._setLoading(true);
+
+        if (this.exportTimeout > 0) {
+            timer = global.setTimeout(function () {
+                timer = null;
+                finish([], null, new Error("TableRenderer: getAllData timeout after " +
+                    self.exportTimeout + "ms"));
+            }, this.exportTimeout);
+        }
+
+        try {
+            this.searchFunction(request, function (response, error) {
+                if (!error && response && response.error) {
+                    error = response.error;
+                }
+                if (!error && !response) {
+                    error = new Error("TableRenderer: empty response");
+                }
+                if (error) {
+                    finish([], response || null, error);
+                    return;
+                }
+                finish(isArray(response.data) ? response.data : [], response, null);
+            });
+        } catch (e) {
+            finish([], null, e);
+        }
         return this;
     };
 
@@ -2439,11 +2530,6 @@
      * ---------------------------------------------------------------- */
     var Loading = (function () {
         var overlay = null;
-        var showTimer = null;
-        var hideTimer = null;
-        var shownAt = 0;
-        var MIN_VISIBLE = 400; /* đã hiện thì giữ tối thiểu, tránh chớp */
-        var FADE = 150;
 
         function getOverlay() {
             if (overlay && overlay.parentNode) {
@@ -2457,8 +2543,6 @@
                 "background:rgba(255,255,255,0.72)",
                 "z-index:19999",
                 "display:none",
-                "opacity:0",
-                "transition:opacity " + FADE + "ms ease",
                 "align-items:center",
                 "justify-content:center",
                 "flex-direction:column"
@@ -2474,85 +2558,37 @@
             return overlay;
         }
 
-        function clearTimers() {
-            if (showTimer) { global.clearTimeout(showTimer); showTimer = null; }
-            if (hideTimer) { global.clearTimeout(hideTimer); hideTimer = null; }
+        var showTimer = null;
+
+        function cancelPending() {
+            if (showTimer) {
+                global.clearTimeout(showTimer);
+                showTimer = null;
+            }
         }
 
-        function reallyShow() {
-            showTimer = null;
-            var el = getOverlay();
-            el.style.display = "flex";
-            shownAt = new Date().getTime();
-            void el.offsetWidth; /* ép reflow để transition opacity chạy */
-            el.style.opacity = "1";
-        }
-
-        function reallyHide() {
-            hideTimer = null;
-            if (!overlay) { return; }
-            overlay.style.opacity = "0";
-            hideTimer = global.setTimeout(function () {
-                hideTimer = null;
-                if (overlay) { overlay.style.display = "none"; }
-            }, FADE);
-        }
-
-        function fadeOn(on) {
-            getOverlay().style.transition = on ? "opacity " + FADE + "ms ease" : "none";
-        }
-
+        /* show(delay):
+             - không tham số / 0: hiện NGAY.
+             - delay (ms) > 0   : chỉ hiện nếu hide() chưa được gọi sau delay ms
+                                  (API nhanh thì không hiện, tránh chớp).
+           hide(): tắt NGAY, đồng thời huỷ lần show(delay) đang chờ. */
         return {
-            /* show() / hide(): bật/tắt TỨC THÌ, giữ đúng hành vi gốc (không
-               fade, không delay, không giữ tối thiểu). Dùng cho showLoading()
-               / hideLoading() và mọi nơi gọi chủ động. */
-            show: function () {
-                clearTimers();
-                fadeOn(false);
-                var el = getOverlay();
-                el.style.display = "flex";
-                el.style.opacity = "1";
+            show: function (delay) {
+                cancelPending();
+                if (delay > 0) {
+                    showTimer = global.setTimeout(function () {
+                        showTimer = null;
+                        getOverlay().style.display = "flex";
+                    }, delay);
+                } else {
+                    getOverlay().style.display = "flex";
+                }
                 return Loading;
             },
             hide: function () {
-                clearTimers();
+                cancelPending();
                 if (overlay) {
                     overlay.style.display = "none";
-                    overlay.style.opacity = "0";
-                }
-                return Loading;
-            },
-
-            /* showSmooth(delay) / hideSmooth(): bản mượt, độc lập với table.
-               - delay (ms): chỉ hiện nếu chưa hideSmooth() trong khoảng đó
-                 (tác vụ nhanh sẽ không nháy overlay). Mặc định 0.
-               - Fade in/out 150ms; đã hiện thì giữ tối thiểu 400ms. */
-            showSmooth: function (delay) {
-                clearTimers();
-                fadeOn(true);
-                if (delay > 0) {
-                    showTimer = global.setTimeout(reallyShow, delay);
-                } else {
-                    reallyShow();
-                }
-                return Loading;
-            },
-            hideSmooth: function () {
-                if (showTimer) {
-                    global.clearTimeout(showTimer);
-                    showTimer = null;
-                    return Loading;
-                }
-                if (hideTimer) { global.clearTimeout(hideTimer); hideTimer = null; }
-                if (!overlay || overlay.style.display === "none") {
-                    return Loading;
-                }
-                fadeOn(true);
-                var wait = MIN_VISIBLE - (new Date().getTime() - shownAt);
-                if (wait > 0) {
-                    hideTimer = global.setTimeout(reallyHide, wait);
-                } else {
-                    reallyHide();
                 }
                 return Loading;
             }
@@ -2564,9 +2600,6 @@
     global.Loading = Loading;
 
     /* Shorthand globals — same pattern as Toast convenience calls. */
-    global.showLoading = function () { Loading.show(); };
+    global.showLoading = function (delay) { Loading.show(delay); };
     global.hideLoading = function () { Loading.hide(); };
-    /* Bản mượt, gọi độc lập: showLoadingSmooth(delayMs) / hideLoadingSmooth(). */
-    global.showLoadingSmooth = function (delay) { Loading.showSmooth(delay); };
-    global.hideLoadingSmooth = function () { Loading.hideSmooth(); };
 })(this);
