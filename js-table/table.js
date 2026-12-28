@@ -37,7 +37,7 @@
  *   loading          {object} loading khi table tự load (search, phân trang,
  *                    đổi page size, sort, reload):
  *                    {
- *                      progressBar: true | false,  // mặc định true
+ *                      progressBar: true | false,  // mặc định false
  *                      delay:       <ms>           // mặc định 0
  *                    }
  *                    - progressBar: bật/tắt thanh tiến trình ở mép trên bảng.
@@ -483,17 +483,17 @@
 
         /* Cấu hình loading khi search / phân trang / sort / reload.
            options.loading = { progressBar: true|false, delay: ms }. */
+        var delay = Number(loadingOpt.delay || 0);
         var loadingOpt = options.loading || {};
         this.loadingConfig = {
-            progressBar: loadingOpt.progressBar !== false,
-            delay: Number(loadingOpt.delay || 0)
+            progressBar: loadingOpt.progressBar == true,
+            delay: delay > 0 ? delay : 0
         };
 
         /* Thời gian tối đa (ms) chờ getAllData() trả về; 0 = không giới hạn.
            Quá hạn thì gọi callback với error để tắt overlay, mở lại nút. */
-        this.exportTimeout = Number(options.exportTimeout) > 0
-            ? Number(options.exportTimeout)
-            : 0;
+        var exportTimeout = Number(options.exportTimeout || 0);
+        this.exportTimeout = exportTimeout > 0 ? exportTimeout : 0;
 
         /* DOM references, filled in by _buildSkeleton. */
         this.dom = {};
