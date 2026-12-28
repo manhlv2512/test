@@ -481,17 +481,21 @@
         this.currentData = [];
         this.loading = false;
 
-        /* Cấu hình loading khi search / phân trang / sort / reload.
-           options.loading = { progressBar: true|false, delay: ms }. */
-        var delay = Number(loadingOpt.delay || 0);
+        /* 
+            Cấu hình loading khi search / phân trang / sort / reload.
+            options.loading = { progressBar: true|false, delay: ms }.
+        */
         var loadingOpt = options.loading || {};
+        var delay = Number(loadingOpt.delay || 0);
         this.loadingConfig = {
             progressBar: loadingOpt.progressBar == true,
             delay: delay > 0 ? delay : 0
         };
 
-        /* Thời gian tối đa (ms) chờ getAllData() trả về; 0 = không giới hạn.
-           Quá hạn thì gọi callback với error để tắt overlay, mở lại nút. */
+        /* 
+            Thời gian tối đa (ms) chờ getAllData() trả về; 0 = không giới hạn.
+            Quá hạn thì gọi callback với error để tắt overlay, mở lại nút.
+        */
         var exportTimeout = Number(options.exportTimeout || 0);
         this.exportTimeout = exportTimeout > 0 ? exportTimeout : 0;
 
